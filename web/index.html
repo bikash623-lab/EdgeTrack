@@ -7,6 +7,31 @@
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <h1> EdgeTrack</h1>
+    <h1> EdgeTrack - Live Tracking</h1>
+    <p>Connection: <span id= "connection"> connecting....</span></p>
+
+    <!-- The live video. The server keeps sending new pictures to this tag. -->
+    <img id="video" src="/server">
+
+    <!-- Four number-->
+     <div class=""number>
+        <div class="box">FPS<br><b id="fps">-</b></div>
+        <div class="box">Inference ms<br><b id="ms">-</b></div>
+        <div class="box"> In view now<br><b id="now">-</b></div>
+        <div class="box"> Unique tracked<br><b id="total">-</b></div>
+     </div>
+
+
+     <!-- A table that javaScript fills in -->
+      <h2>Current detection</h2>
+      <table>
+        <thead>
+            <tr><th>Track ID</th><th>Class</th><th>Confidence</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+
+      <script src="/static/app.js"></script>
+
 </body>
 </html>
