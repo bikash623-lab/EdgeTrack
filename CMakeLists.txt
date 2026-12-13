@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.20)
+project(DefectVision)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+find_package(OpenCV REQUIRED)
+find_package(Python COMPONENTS Interpreter Development REQUIRED)
+find_package(pybind11 CONFIG REQUIRED)
+
+add_library(vision_core_lib STATIC
+    cpp_core/preprocessor.cpp
+    cpp_core/video_source.cpp
+    cpp_core/capture_runner.cpp
+)
+set_target_properties(vision_core_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(vision_core_lib PUBLIC cpp_core/)
+target_link_libraries(vision_core_lib PUBLIC ${OpenCV_LIBS})
+
+pybind11_add_module(vision_core cpp_core/bindings.cpp)
+target_link_libraries(vision_core PRIVATE vision_core_lib)
+
+add_executable(test_video tools/test_video.cpp)
+target_link_libraries(test_video vision_core_lib)

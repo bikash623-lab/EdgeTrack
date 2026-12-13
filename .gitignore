@@ -1,0 +1,24 @@
+# build and generated
+build/
+runs/
+mlruns/
+.cache/
+compile_commands.json
+_archive/
+captures/
+
+# models and data (large or not for publishing)
+*.pt
+*.onnx
+data/
+merged/
+merged.zip
+ml_training/
+results/
+norm_stats.json
+split.json
+
+# editor and OS
+.vscode/
+.claude/
+.DS_Store
