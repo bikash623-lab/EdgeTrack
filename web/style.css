@@ -1,0 +1,39 @@
+body{
+    background: #111;
+    color: white;
+    font-family: Arial, sans-serif;
+    margin: 20px;
+}
+
+#video {
+    width: 640px;
+    max-width: 100%;
+    border-radius: 6px;
+}
+
+.number{
+    display: flex;
+    gap: 10px;
+    margin: 15px 0;
+}
+
+.box{
+    background: #222;
+    padding: 10px 16px;
+    border-radius: 6px;
+    text-align: center;
+}
+
+.box b{
+    font-size: 24px;
+}
+
+table{
+    border-collapse: collapse;
+}
+
+th, td{
+    padding: 6px 16px;
+    border-bottom: 1px solid #444;
+    text-align: left;
+}
