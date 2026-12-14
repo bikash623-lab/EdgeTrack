@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Defect-vision is a live object-detection/tracking pipeline for parcel defect inspection:
 
 - **`cpp_core/`** — C++17 capture + preprocessing on OpenCV, exposed to Python as the pybind11 module `vision_core`.
-- **`server/app.py`** — FastAPI server: pulls frames from `vision_core`, runs Ultralytics YOLO tracking (ByteTrack), and serves an MJPEG stream, JSON stats, a stats WebSocket, and a model-switch endpoint.
+- **`server/app.py`** — FastAPI server: pulls frames from `vision_core`, runs every available YOLO model on each frame (ByteTrack), merges the results into one list, and serves an MJPEG stream, JSON stats and a stats WebSocket.
 - **`python/track_live.py`** — minimal standalone script (OpenCV window) doing the same capture → track loop.
 - **`ml_training/`** — dataset prep (`merged.py` merges two Roboflow-style YOLO datasets into `merged/` with classes `0=package`, `1=defective_package`) and training notebooks.
 - **`optimization/export_onnx.py`** — exports YOLO weights to ONNX.
@@ -33,9 +33,9 @@ There is no automated test suite yet.
 python server/app.py
 ```
 
-Env vars: `SOURCE` (camera index or video path, default `0`), `MODEL` (`coco`|`parcel`), `COCO_MODEL`/`PARCEL_MODEL` (weight paths, default `models/yolo26n.pt` / `models/parcel_best.pt`), `CONF` (default `0.25`), `HOST` (default `127.0.0.1` — the server has no auth, so only use `0.0.0.0` on a trusted network), `PORT` (default `8000`). Models whose file is missing are skipped. `web/index.html` is served at `/` if present, otherwise a minimal fallback page.
+Env vars: `SOURCE` (camera index or video path, default `0`), `MODEL` (`coco`|`parcel`, runs only that model; default is all), `COCO_MODEL`/`PARCEL_MODEL` (weight paths, default `models/yolo26n.pt` / `models/parcel_best.pt`), `CONF` (default `0.25`), `PARCEL_CONF` (parcel model's own limit, default `0.6`), `DEVICE` (`cpu`|`mps`|`cuda`, default fastest available), `HOST` (default `127.0.0.1` — the server has no auth, so only use `0.0.0.0` on a trusted network), `PORT` (default `8000`). Models whose file is missing are skipped. `web/index.html` is served at `/` if present, otherwise a minimal fallback page.
 
-Endpoints: `GET /stream` (MJPEG), `GET /stats`, `GET /models`, `POST /model/{name}`, `WS /ws` (stats every 200 ms).
+Endpoints: `GET /stream` (MJPEG), `GET /stats`, `WS /ws` (stats every 200 ms).
 
 ## Architecture (cpp_core)
 

@@ -1,39 +1,321 @@
-body{
-    background: #111;
-    color: white;
-    font-family: Arial, sans-serif;
-    margin: 20px;
+/* Colors used on the whole page. Change them here. */
+:root {
+    --brand: #16305c;
+    --page: #dde5f0;
+    --soft: #eef2f8;
+    --panel: #ffffff;
+    --line: #d8dee8;
+    --text: #172033;
+    --muted: #566074;
+    --good: #2fb673;
+    --wait: #f0b429;
+    --bad: #d64545;
 }
 
-#video {
-    width: 640px;
-    max-width: 100%;
-    border-radius: 6px;
+* {
+    box-sizing: border-box;
+    margin: 0;
 }
 
-.number{
+body {
+    background: var(--page);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px;
+    line-height: 1.4;
+}
+
+/* ---------- Top bar ---------- */
+header {
     display: flex;
-    gap: 10px;
-    margin: 15px 0;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 24px;
+    background: var(--brand);
+    color: white;
 }
 
-.box{
-    background: #222;
-    padding: 10px 16px;
-    border-radius: 6px;
-    text-align: center;
+.logo {
+    display: block;
+    width: 40px;
+    height: 40px;
 }
 
-.box b{
-    font-size: 24px;
+h1 {
+    font-size: 19px;
+    font-weight: 650;
+    line-height: 1.2;
 }
 
-table{
-    border-collapse: collapse;
+.tagline {
+    font-size: 13px;
+    opacity: 0.8;
 }
 
-th, td{
-    padding: 6px 16px;
-    border-bottom: 1px solid #444;
+/* Status: a colored dot and a short message */
+#connection {
+    margin-left: auto;          /* push to the right side */
+    font-size: 14px;
+    font-weight: 600;
+}
+
+#connection::before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: var(--wait);
+}
+
+#connection.good::before {
+    background: var(--good);
+}
+
+#connection.bad::before {
+    background: var(--bad);
+}
+
+/* ---------- Page layout: big video, narrow list ---------- */
+main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 20px;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 20px 24px;
+}
+
+.viewer,
+.detections,
+.recent {
+    background: var(--panel);
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgb(22 48 92 / 0.15);
+    overflow: hidden;
+}
+
+/* ---------- Video ---------- */
+#video {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;          /* hide the gray bars above and below */
+    background: black;
+}
+
+/* ---------- Four numbers under the video ---------- */
+.numbers {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: var(--brand);
+    color: white;
+}
+
+.numbers div {
+    padding: 14px 20px;
+    border-left: 1px solid rgb(255 255 255 / 0.2);
+}
+
+.numbers div:first-child {
+    border-left: none;
+}
+
+dt {
+    font-size: 13px;
+    opacity: 0.8;
+}
+
+dd {
+    font-size: 26px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;   /* stops digits from jumping around */
+}
+
+/* ---------- Right side: two lists ---------- */
+.side {
+    contain: size;              /* stay as tall as the video side */
+    display: grid;
+    grid-template-rows: 3fr 2fr;
+    gap: 20px;
+}
+
+.detections,
+.recent {
+    overflow-y: auto;           /* scroll when the list is long */
+}
+
+h2 {
+    font-size: 15px;
+    font-weight: 600;
+    padding: 12px 20px;
+    position: sticky;           /* keep the title visible while scrolling */
+    top: 0;
+    z-index: 1;
+    background: var(--brand);
+    color: white;
+}
+
+table {
+    width: calc(100% - 24px);
+    margin: 0 12px;
+    table-layout: fixed;        /* stops the columns from moving */
+    border-collapse: separate;
+    border-spacing: 0 8px;      /* gap between objects */
+    font-size: 14px;
+}
+
+th,
+td {
+    padding: 10px 8px;
     text-align: left;
+    overflow-wrap: anywhere;
+}
+
+/* Each object is its own block with a dark blue line on the left */
+td {
+    background: var(--soft);
+}
+
+td:first-child {
+    border-left: 4px solid var(--brand);
+    border-radius: 4px 0 0 4px;
+}
+
+td:last-child {
+    border-radius: 0 4px 4px 0;
+}
+
+th {
+    position: sticky;           /* keep the headings visible while scrolling */
+    top: 45px;                  /* just under the title */
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+th:first-child,
+td:first-child {
+    width: 56px;
+    padding-left: 12px;
+}
+
+th:last-child,
+td:last-child {
+    width: 104px;
+    padding-right: 12px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Confidence bar under the percentage */
+.bar {
+    height: 4px;
+    margin-top: 4px;
+    border-radius: 2px;
+    background: var(--line);
+}
+
+.bar div {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--brand);
+}
+
+/* Defective parcels stand out */
+.defect td {
+    background: #fdeeee;
+    color: #a32626;
+    font-weight: 600;
+}
+
+.defect td:first-child {
+    border-left-color: var(--bad);
+}
+
+.defect .bar div {
+    background: var(--bad);
+}
+
+/* Message shown while the table has no rows */
+#rows:empty::after {
+    content: "Nothing in view";
+    display: block;
+    padding: 8px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+/* ---------- Recently seen ---------- */
+#recent {
+    padding: 8px 20px;
+    list-style: none;
+    font-size: 14px;
+}
+
+#recent li {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+#recent li:last-child {
+    border-bottom: none;
+}
+
+#recent .defect {
+    color: #a32626;
+    font-weight: 600;
+}
+
+#recent time {
+    color: var(--muted);
+    font-weight: normal;
+    font-variant-numeric: tabular-nums;
+}
+
+#recent:empty::after {
+    content: "New objects will appear here";
+    display: block;
+    padding: 8px 0;
+    color: var(--muted);
+}
+
+/* ---------- Tablets: list goes under the video ---------- */
+@media (max-width: 900px) {
+    main {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 16px;
+    }
+
+    .side {
+        contain: none;
+        grid-template-rows: auto auto;
+    }
+
+    .detections {
+        min-height: 160px;
+    }
+}
+
+/* ---------- Phones: numbers in two rows ---------- */
+@media (max-width: 560px) {
+    header {
+        padding: 12px 16px;
+    }
+
+    .numbers {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .numbers div:nth-child(odd) {
+        border-left: none;
+    }
+
+    .numbers div:nth-child(n + 3) {
+        border-top: 1px solid rgb(255 255 255 / 0.2);
+    }
 }

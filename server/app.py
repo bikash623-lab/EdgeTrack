@@ -1,4 +1,4 @@
-"""Defect_vision live server: MJPEG stream + stats + WebSocket + model switch"""
+"""Defect_vision live server: MJPEG stream + stats + WebSocket, all models at once"""
 
 import asyncio
 import json
@@ -12,6 +12,9 @@ from contextlib import asynccontextmanager
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "build"))
+
+# Lets the Mac GPU hand unsupported steps to the CPU. Must be set before torch loads.
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
 
 import cv2
@@ -36,15 +39,17 @@ ALL_MODELS = {
 MODELS = {k: v for k, v in ALL_MODELS.items() if os.path.exists(v)}
 if not MODELS:
     sys.exit("No model files found. Expected: " + ", ".join(ALL_MODELS.values()))
-DEFAULT_MODEL = os.environ.get("MODEL", "coco")
-if DEFAULT_MODEL not in MODELS:
-    DEFAULT_MODEL = sorted(MODELS.keys())[0]
+if os.environ.get("MODEL") in MODELS:  # optional: run only this one
+    MODELS = {os.environ["MODEL"]: MODELS[os.environ["MODEL"]]}
 
 SOURCE = os.environ.get("SOURCE", "0")
 CONF = float(os.environ.get("CONF", "0.25"))
+# The parcel model needs a higher limit: it sometimes calls other things a parcel
+MIN_CONF = {"coco": CONF, "parcel": float(os.environ.get("PARCEL_CONF", "0.6"))}
+SAME_OBJECT_OVERLAP = 0.6  # two models' boxes overlapping this much = one object
 HOST = os.environ.get("HOST", "127.0.0.1")  # set HOST=0.0.0.0 to expose on the LAN
 PORT = int(os.environ.get("PORT", "8000"))
-MAX_TRACKED_IDS = 10000  # cap on remembered track IDs for total_unique
+MAX_TRACKED_IDS = 10000  # cap on remembered track IDs
 
 WEB_DIR = os.path.join(ROOT, "web")
 INDEX_HTML = os.path.join(WEB_DIR, "index.html")
@@ -62,8 +67,7 @@ class Shared:
         self.frame_no = 0
         self.running = True
         self.started = time.time()
-        self.requested = DEFAULT_MODEL
-        self.stats = {"status": "starting", "model": DEFAULT_MODEL,
+        self.stats = {"status": "starting", "models": list(MODELS),
                       "fps": 0.0, "infer_ms": 0.0, "frame_id": 0,
                       "tracked_now": 0, "total_unique": 0,
                       "detections": [], "counts": {}}
@@ -72,27 +76,104 @@ class Shared:
 shared = Shared()
 
 
+class ObjectIds:
+    """One numbering for all models, since each model's tracker counts from 1"""
+
+    def __init__(self):
+        self.ids = {}
+        self.total = 0
+
+    def get(self, model_name, track_id):
+        if track_id is None:
+            return None  # not tracked yet
+        key = (model_name, track_id)
+        number = self.ids.pop(key, None)
+        if number is None:
+            self.total += 1
+            number = self.total
+        self.ids[key] = number  # put back last, so the first key is the oldest
+        if len(self.ids) > MAX_TRACKED_IDS:
+            del self.ids[next(iter(self.ids))]
+        return number
+
+
+def pick_device():
+    """Fastest available: NVIDIA GPU, Mac GPU, or CPU"""
+    import torch
+
+    if os.environ.get("DEVICE"):
+        return os.environ["DEVICE"]
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+def overlap(a, b):
+    """How much two boxes cover each other: 0 = not at all, 1 = the same box"""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    both = w * h
+    return both / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both)
+
+
+def detect(models, image, device):
+    """Run every model on the image and return one combined list"""
+    found = []
+    for model_name, model in models.items():
+        res = model.track(image, persist=True, tracker="bytetrack.yaml",
+                          conf=MIN_CONF[model_name], device=device, verbose=False)[0]
+        boxes = res.boxes
+        ids = boxes.id.int().tolist() if boxes.id is not None else [None] * len(boxes)
+        for tid, c, s, box in zip(ids, boxes.cls.tolist(), boxes.conf.tolist(),
+                                  boxes.xyxy.tolist()):
+            found.append({"model": model_name, "track_id": tid, "cls_no": int(c),
+                          "cls": res.names[int(c)], "conf": round(float(s), 2), "box": box})
+
+    # Both models can find the same object: keep the more confident answer
+    kept = []
+    for d in sorted(found, key=lambda d: d["conf"], reverse=True):
+        if not any(k["model"] != d["model"]
+                   and overlap(k["box"], d["box"]) > SAME_OBJECT_OVERLAP for k in kept):
+            kept.append(d)
+    return kept
+
+
+def draw(image, objects):
+    """Draw a labeled box around each object. Colors are blue, green, red."""
+    from ultralytics.utils.plotting import Annotator, colors
+
+    picture = Annotator(image.copy())
+    for d in objects:
+        if d["cls"].startswith("defective"):
+            color = (69, 69, 214)  # red
+        elif d["model"] == "parcel":
+            color = (58, 163, 242)  # orange
+        else:
+            color = colors(d["cls_no"], bgr=True)
+        number = "" if d["id"] is None else f"{d['id']} "
+        picture.box_label(d["box"], f"{number}{d['cls'].replace('_', ' ')} {d['conf']:.0%}", color)
+    return picture.result()
+
+
 def worker():
     """Capture -> track -> annotate -> publish. Runs in a background thread."""
     cap = None
     try:
         from ultralytics import YOLO
 
-        active = shared.requested
-        model = YOLO(MODELS[active])
+        device = pick_device()
+        models = {name: YOLO(path) for name, path in MODELS.items()}
+        log.info("running models %s on %s", list(models), device)
         src = int(SOURCE) if SOURCE.isdigit() else SOURCE
         cap = vision_core.Capture(src, 640)
         cap.start()
 
-        seen = {}  # track id -> class name (unique count)
+        object_ids = ObjectIds()
         frames, t_fps, fps = 0, time.time(), 0.0
 
         while shared.running:
-            if shared.requested != active:  # the user picked another model
-                active = shared.requested
-                model = YOLO(MODELS[active])
-                seen.clear()  # new model = new track IDs
-
             item = cap.get(1000)
             if item is None:
                 if cap.finished():
@@ -100,21 +181,18 @@ def worker():
                 continue
 
             t0 = time.time()
-            res = model.track(item["image"], persist=True, tracker="bytetrack.yaml",
-                              conf=CONF, verbose=False)[0]
+            objects = detect(models, item["image"], device)
             infer_ms = (time.time() - t0) * 1000.0
 
-            dets, counts = [], {}
-            boxes = res.boxes
-            ids = boxes.id.int().tolist() if boxes.id is not None else [None] * len(boxes)
-            for tid, c, s in zip(ids, boxes.cls.tolist(), boxes.conf.tolist()):
-                name = res.names[int(c)]
-                dets.append({"id": tid, "cls": name, "conf": round(float(s), 2)})
-                counts[name] = counts.get(name, 0) + 1
-                if tid is not None and (tid in seen or len(seen) < MAX_TRACKED_IDS):
-                    seen[tid] = name
+            counts = {}
+            for d in objects:
+                d["id"] = object_ids.get(d["model"], d["track_id"])
+                counts[d["cls"]] = counts.get(d["cls"], 0) + 1
+            # Steady order, so rows don't jump around. Objects without an ID go last.
+            objects.sort(key=lambda d: (d["id"] is None, d["id"] or 0))
 
-            ok, buf = cv2.imencode(".jpg", res.plot(), [cv2.IMWRITE_JPEG_QUALITY, 80])
+            ok, buf = cv2.imencode(".jpg", draw(item["image"], objects),
+                                   [cv2.IMWRITE_JPEG_QUALITY, 80])
             if not ok:
                 continue
 
@@ -123,10 +201,12 @@ def worker():
                 fps = frames / (time.time() - t_fps)
                 frames, t_fps = 0, time.time()
 
-            stats = {"status": "running", "model": active, "fps": round(fps, 1),
+            stats = {"status": "running", "models": list(models), "fps": round(fps, 1),
                      "infer_ms": round(infer_ms, 1), "frame_id": item["id"],
-                     "tracked_now": len(dets), "total_unique": len(seen),
-                     "detections": dets, "counts": counts}
+                     "tracked_now": len(objects), "total_unique": object_ids.total,
+                     "detections": [{"id": d["id"], "cls": d["cls"], "conf": d["conf"]}
+                                    for d in objects],
+                     "counts": counts}
 
             with shared.cond:
                 shared.jpeg = buf.tobytes()
@@ -166,12 +246,12 @@ def index():
 
 
 def mjpeg():
-    last = -1
+    last = 0  # frame_no is 0 until the first picture exists
     while shared.running:
         with shared.cond:
             shared.cond.wait_for(lambda: shared.frame_no != last or not shared.running,
                                  timeout=2.0)
-            if shared.frame_no == last or shared.jpeg is None:
+            if shared.frame_no == last:
                 continue
             last, jpeg = shared.frame_no, shared.jpeg
         yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
@@ -189,19 +269,6 @@ def stats():
     return JSONResponse(shared.stats)
 
 
-@app.get("/models")
-def list_models():
-    return {"available": sorted(MODELS.keys()), "active": shared.stats["model"]}
-
-
-@app.post("/model/{name}")
-def choose_model(name: str):
-    if name not in MODELS:
-        return JSONResponse({"error": "unknown model"}, status_code=404)
-    shared.requested = name
-    return {"requested": name}
-
-
 @app.websocket("/ws")
 async def ws(websocket: WebSocket):
     await websocket.accept()
@@ -216,4 +283,4 @@ async def ws(websocket: WebSocket):
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host=HOST, port=PORT)
+    uvicorn.run(app, host=HOST, port=PORT, timeout_graceful_shutdown=2)

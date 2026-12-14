@@ -4,34 +4,53 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EdgeTrack</title>
+    <link rel="icon" href="/static/logo.svg">
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <h1> EdgeTrack - Live Tracking</h1>
-    <p>Connection: <span id= "connection"> connecting....</span></p>
+    <!-- Top bar -->
+    <header>
+        <img class="logo" src="/static/logo.svg" alt="">
+        <div>
+            <h1>EdgeTrack</h1>
+            <p class="tagline">Live object tracking</p>
+        </div>
+        <p id="connection" class="waiting" role="status">Connecting...</p>
+    </header>
 
-    <!-- The live video. The server keeps sending new pictures to this tag. -->
-    <img id="video" src="/server">
+    <main>
+        <!-- Left side: live video with the numbers under it -->
+        <section class="viewer">
+            <!-- The server keeps sending new pictures to this tag. -->
+            <img id="video" src="/stream" alt="Live tracking video">
 
-    <!-- Four number-->
-     <div class=""number>
-        <div class="box">FPS<br><b id="fps">-</b></div>
-        <div class="box">Inference ms<br><b id="ms">-</b></div>
-        <div class="box"> In view now<br><b id="now">-</b></div>
-        <div class="box"> Unique tracked<br><b id="total">-</b></div>
-     </div>
+            <dl class="numbers">
+                <div><dt>In view now</dt><dd id="now">-</dd></div>
+                <div><dt>Total seen</dt><dd id="total">-</dd></div>
+                <div><dt>Frames per second</dt><dd id="fps">-</dd></div>
+                <div><dt>Detection time (ms)</dt><dd id="ms">-</dd></div>
+            </dl>
+        </section>
 
+        <!-- Right side: two lists that JavaScript fills in -->
+        <div class="side">
+            <section class="detections">
+                <h2>Current detections</h2>
+                <table>
+                    <thead>
+                        <tr><th>ID</th><th>Class</th><th>Confidence</th></tr>
+                    </thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </section>
 
-     <!-- A table that javaScript fills in -->
-      <h2>Current detection</h2>
-      <table>
-        <thead>
-            <tr><th>Track ID</th><th>Class</th><th>Confidence</th></tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
+            <section class="recent">
+                <h2>Recently seen</h2>
+                <ul id="recent"></ul>
+            </section>
+        </div>
+    </main>
 
-      <script src="/static/app.js"></script>
-
+    <script src="/static/app.js"></script>
 </body>
 </html>
