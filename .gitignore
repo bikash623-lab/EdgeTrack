@@ -22,3 +22,7 @@ split.json
 .vscode/
 .claude/
 .DS_Store
+
+# settings saved by the Settings page
+settings.json
+settings.json.tmp

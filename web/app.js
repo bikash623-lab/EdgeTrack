@@ -73,7 +73,149 @@ function showRecent(detections) {
     });
 }
 
-// ---------- 4. Live connection to the server ----------
+// Start the list again when the count is reset, here or in another window
+var lastResets = 0;
+
+function clearRecent() {
+    updatesSeen = {};
+    el("recent").textContent = "";
+}
+
+el("reset").onclick = function () {
+    clearRecent();
+    el("reset").disabled = true;
+    fetch("/reset", { method: "POST" }).catch(function () {}).then(function () {
+        el("reset").disabled = false;
+    });
+};
+
+// ---------- 4. Dashboard / Settings tabs ----------
+function showTab(name) {
+    ["dashboard", "settings"].forEach(function (page) {
+        el(page).hidden = page !== name;
+        el("tab-" + page).setAttribute("aria-selected", String(page === name));
+    });
+    // One video for both pages: move it to the page that is open
+    el(name + "-video").appendChild(el("video"));
+    history.replaceState(null, "", name === "settings" ? "#settings" : location.pathname);
+    if (name === "settings") loadSettings();
+}
+
+el("tab-dashboard").onclick = function () { showTab("dashboard"); };
+el("tab-settings").onclick = function () { showTab("settings"); };
+
+// ---------- 5. Settings ----------
+var MODEL_NAMES = { coco: "Everyday objects", parcel: "Parcels" };
+var settings = null;     // the settings shown on the page
+var saveTimer = null;
+
+function loadSettings() {
+    fetch("/settings").then(function (reply) {
+        return reply.json();
+    }).then(function (data) {
+        settings = data.settings;
+        // Only offer models that are installed
+        el("use").querySelectorAll("option").forEach(function (option) {
+            option.hidden = option.value !== "all" && Object.keys(data.classes).length > 0
+                && !(option.value in data.classes);
+        });
+        el("use").value = settings.use;
+        ["coco", "parcel"].forEach(function (name) {
+            el("conf-" + name).value = settings.conf[name];
+        });
+        el("iou").value = settings.iou;
+        showValues();
+        showClasses(data.classes);
+    }).catch(function () {
+        el("saved").textContent = "Could not load settings";
+    });
+}
+
+function showValues() {
+    ["conf-coco", "conf-parcel", "iou"].forEach(function (id) {
+        el(id + "-value").textContent = Number(el(id).value).toFixed(2);
+    });
+}
+
+function showClasses(classes) {
+    var box = el("classes");
+    if (Object.keys(classes).length === 0) return; // models not loaded yet
+    box.textContent = "";
+
+    Object.keys(classes).forEach(function (model) {
+        var group = document.createElement("fieldset");
+        group.className = "class-group";
+        group.dataset.model = model;
+
+        var title = document.createElement("legend");
+        title.className = "group-title";
+        title.textContent = MODEL_NAMES[model] || model;
+        [["All", true], ["None", false]].forEach(function (pair) {
+            var button = document.createElement("button");
+            button.type = "button";
+            button.textContent = pair[0];
+            button.onclick = function () { tickAll(group, pair[1]); };
+            title.appendChild(button);
+        });
+        group.appendChild(title);
+
+        var list = document.createElement("div");
+        list.className = "class-list";
+        classes[model].forEach(function (name) {
+            var label = document.createElement("label");
+            var tick = document.createElement("input");
+            tick.type = "checkbox";
+            tick.value = name;
+            tick.checked = !settings.ignore.includes(name);
+            tick.onchange = settingsChanged;
+            label.append(tick, name.replaceAll("_", " "));
+            list.appendChild(label);
+        });
+        group.appendChild(list);
+        box.appendChild(group);
+    });
+}
+
+function tickAll(group, checked) {
+    group.querySelectorAll("input").forEach(function (tick) { tick.checked = checked; });
+    settingsChanged();
+}
+
+// Wait until the user stops moving a slider, then save once
+function settingsChanged() {
+    showValues();
+    el("saved").textContent = "Saving...";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveSettings, 300);
+}
+
+function saveSettings() {
+    var ignore = [];
+    el("classes").querySelectorAll("input:not(:checked)").forEach(function (tick) {
+        ignore.push(tick.value);
+    });
+    var wanted = {
+        use: el("use").value,
+        conf: { coco: Number(el("conf-coco").value), parcel: Number(el("conf-parcel").value) },
+        iou: Number(el("iou").value),
+        ignore: ignore
+    };
+    fetch("/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(wanted)
+    }).then(function (reply) {
+        el("saved").textContent = reply.ok ? "Saved" : "Could not save";
+    }).catch(function () {
+        el("saved").textContent = "Could not save";
+    });
+}
+
+["use", "conf-coco", "conf-parcel", "iou"].forEach(function (id) {
+    el(id).addEventListener("input", settingsChanged);
+});
+
+// ---------- 6. Live connection to the server ----------
 var lostConnection = false;
 
 function connect() {
@@ -81,8 +223,7 @@ function connect() {
     var socket = new WebSocket(protocol + location.host + "/ws");
 
     socket.onopen = function () {
-        updatesSeen = {}; // a restarted server counts IDs from 1 again
-        el("recent").textContent = "";
+        clearRecent(); // a restarted server counts IDs from 1 again
         if (lostConnection) {
             el("video").src = "/stream?" + Date.now(); // start the video again
             lostConnection = false;
@@ -96,7 +237,16 @@ function connect() {
         var running = stats.status === "running";
 
         showStatus(status[0], status[1]);
+        var names = (stats.models || []).map(function (m) { return MODEL_NAMES[m] || m; });
+        setText("preview-info", running
+            ? names.join(" + ") + " | In view: " + stats.tracked_now + " | " + stats.fps + " FPS"
+            : status[0]);
+        // The class list arrives once the models have loaded
+        if (running && !el("settings").hidden && el("classes").querySelector("p")) loadSettings();
+
         setText("now", running ? stats.tracked_now : "-");
+        if (stats.resets !== lastResets) clearRecent(); // the count was reset
+        lastResets = stats.resets;
         setText("total", stats.total_unique);
         setText("fps", running ? stats.fps : "-");
         setText("ms", running ? Math.round(stats.infer_ms) : "-");
@@ -115,3 +265,4 @@ function connect() {
 }
 
 connect();
+if (location.hash === "#settings") showTab("settings");

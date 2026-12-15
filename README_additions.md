@@ -111,3 +111,7 @@ nohup /usr/src/tensorrt/bin/trtexec --onnx=yolov8n.onnx --fp16 --workspace=512 \
 tail -f yolov8n_build.log
 grep -E "PASSED|FAILED|GPU Compute|\[E\]" yolov8n_build.log | tail
 ```
+# Kill camera
+ps aux | grep -i -E "python|test_video" | grep -v grep
+
+kill -9 79769

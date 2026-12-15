@@ -15,18 +15,34 @@
             <h1>EdgeTrack</h1>
             <p class="tagline">Live object tracking</p>
         </div>
+
+        <!-- Pages -->
+        <nav role="tablist" aria-label="Pages">
+            <button type="button" role="tab" id="tab-dashboard" aria-controls="dashboard"
+                aria-selected="true">Dashboard</button>
+            <button type="button" role="tab" id="tab-settings" aria-controls="settings"
+                aria-selected="false">Settings</button>
+        </nav>
         <p id="connection" class="waiting" role="status">Connecting...</p>
     </header>
 
-    <main>
+    <main id="dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
         <!-- Left side: live video with the numbers under it -->
         <section class="viewer">
-            <!-- The server keeps sending new pictures to this tag. -->
-            <img id="video" src="/stream" alt="Live tracking video">
+            <!-- The server keeps sending new pictures to this tag.
+                 JavaScript moves it to the Settings page when that is open. -->
+            <div class="video-slot" id="dashboard-video">
+                <img id="video" src="/stream" alt="Live tracking video">
+            </div>
 
             <dl class="numbers">
                 <div><dt>In view now</dt><dd id="now">-</dd></div>
-                <div><dt>Total seen</dt><dd id="total">-</dd></div>
+                <div>
+                    <dt>Total seen
+                        <button type="button" id="reset" class="reset">Reset</button>
+                    </dt>
+                    <dd id="total">-</dd>
+                </div>
                 <div><dt>Frames per second</dt><dd id="fps">-</dd></div>
                 <div><dt>Detection time (ms)</dt><dd id="ms">-</dd></div>
             </dl>
@@ -48,6 +64,59 @@
                 <h2>Recently seen</h2>
                 <ul id="recent"></ul>
             </section>
+        </div>
+    </main>
+
+    <!-- Settings page: live video on the left, controls on the right -->
+    <main id="settings" class="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <!-- Left side stays on screen while you scroll the controls -->
+        <div class="settings-left">
+            <section class="card">
+                <h2>Live preview</h2>
+                <div class="video-slot" id="settings-video"></div>
+                <p class="preview-info" id="preview-info">-</p>
+            </section>
+
+            <section class="card">
+                <h2>Model</h2>
+                <div class="card-body">
+                    <label for="use">Models to run</label>
+                    <select id="use">
+                        <option value="all">All models</option>
+                        <option value="coco">Everyday objects model</option>
+                        <option value="parcel">Parcels model</option>
+                    </select>
+                </div>
+            </section>
+        </div>
+
+        <div class="controls">
+
+            <section class="card">
+                <h2>Detection</h2>
+                <div class="card-body">
+                    <label for="conf-coco">Everyday objects confidence: <output id="conf-coco-value"></output></label>
+                    <input type="range" id="conf-coco" min="0.05" max="0.95" step="0.05">
+
+                    <label for="conf-parcel">Parcel confidence: <output id="conf-parcel-value"></output></label>
+                    <input type="range" id="conf-parcel" min="0.05" max="0.95" step="0.05">
+                    <p class="hint">Higher means fewer false detections, but real objects may be missed.</p>
+
+                    <label for="iou">Overlap (IoU): <output id="iou-value"></output></label>
+                    <input type="range" id="iou" min="0.05" max="0.95" step="0.05">
+                    <p class="hint">Higher keeps boxes that overlap a lot, so one object may get two boxes.</p>
+                </div>
+            </section>
+
+            <section class="card">
+                <h2>Classes to detect</h2>
+                <div class="card-body">
+                    <!-- JavaScript adds a checkbox for each class -->
+                    <div id="classes"><p class="hint">Waiting for the models to load...</p></div>
+                </div>
+            </section>
+
+            <p class="saved" id="saved" role="status"></p>
         </div>
     </main>
 

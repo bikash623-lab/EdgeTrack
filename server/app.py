@@ -1,4 +1,4 @@
-"""Defect_vision live server: MJPEG stream + stats + WebSocket, all models at once"""
+"""Defect_vision live server: MJPEG stream + stats + WebSocket + settings, all models at once"""
 
 import asyncio
 import json
@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from contextlib import asynccontextmanager
+from typing import Annotated, Literal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -23,6 +24,7 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 log = logging.getLogger("defect_vision")
 logging.basicConfig(level=logging.INFO)
@@ -44,9 +46,17 @@ if os.environ.get("MODEL") in MODELS:  # optional: run only this one
 
 SOURCE = os.environ.get("SOURCE", "0")
 CONF = float(os.environ.get("CONF", "0.25"))
-# The parcel model needs a higher limit: it sometimes calls other things a parcel
-MIN_CONF = {"coco": CONF, "parcel": float(os.environ.get("PARCEL_CONF", "0.6"))}
 SAME_OBJECT_OVERLAP = 0.6  # two models' boxes overlapping this much = one object
+SETTINGS_FILE = os.path.join(ROOT, "settings.json")
+
+# Starting settings. The Settings page changes them and saves them to SETTINGS_FILE.
+# The parcel model gets a higher limit: it sometimes calls other things a parcel.
+DEFAULT_SETTINGS = {
+    "use": "all",  # "all" or one model name
+    "conf": {"coco": CONF, "parcel": float(os.environ.get("PARCEL_CONF", "0.6"))},
+    "iou": 0.7,    # how much one model's boxes may overlap before they are merged
+    "ignore": [],  # class names to skip
+}
 HOST = os.environ.get("HOST", "127.0.0.1")  # set HOST=0.0.0.0 to expose on the LAN
 PORT = int(os.environ.get("PORT", "8000"))
 MAX_TRACKED_IDS = 10000  # cap on remembered track IDs
@@ -58,6 +68,40 @@ FALLBACK_HTML = """<!DOCTYPE html>
 <body><h1>Live Object Tracking</h1><img src="/stream" alt="Live stream"></body></html>"""
 
 
+Fraction = Annotated[float, Field(ge=0.05, le=0.95)]
+
+
+class Settings(BaseModel):
+    """What the Settings page may send. Anything else is refused."""
+    use: Literal["all", "coco", "parcel"] = "all"
+    conf: dict[Literal["coco", "parcel"], Fraction] = {}
+    iou: Fraction = 0.7
+    ignore: list[Annotated[str, Field(max_length=60)]] = Field(default=[], max_length=200)
+
+
+def load_settings():
+    """Saved settings if there are any, otherwise the defaults"""
+    settings = {**DEFAULT_SETTINGS, "conf": dict(DEFAULT_SETTINGS["conf"])}
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            saved = Settings.model_validate_json(f.read()).model_dump()
+    except FileNotFoundError:
+        return settings
+    except Exception:
+        log.warning("ignoring unreadable %s", SETTINGS_FILE)
+        return settings
+    settings.update(saved, conf={**settings["conf"], **saved["conf"]})
+    return settings
+
+
+def save_settings(settings):
+    """Write to a temporary file first, so a crash can't leave half a file"""
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(settings, f, indent=2)
+    os.replace(tmp, SETTINGS_FILE)
+
+
 class Shared:
     """Latest frame + stats, written by the worker, read by the web handlers"""
 
@@ -67,6 +111,10 @@ class Shared:
         self.frame_no = 0
         self.running = True
         self.started = time.time()
+        self.settings = load_settings()  # replaced as a whole, never changed in place
+        self.class_names = {}  # model name -> its class names, once the models load
+        self.reset_requested = False  # set by POST /reset, handled by the worker
+        self.resets = 0  # how many resets so far, so every open page can notice one
         self.stats = {"status": "starting", "models": list(MODELS),
                       "fps": 0.0, "infer_ms": 0.0, "frame_id": 0,
                       "tracked_now": 0, "total_unique": 0,
@@ -118,12 +166,23 @@ def overlap(a, b):
     return both / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both)
 
 
-def detect(models, image, device):
-    """Run every model on the image and return one combined list"""
+def runs(settings, models, model_name):
+    """Is this model switched on? A missing chosen model means: run them all."""
+    return settings["use"] not in models or settings["use"] == model_name
+
+
+def detect(models, image, device, settings):
+    """Run the chosen models on the image and return one combined list"""
     found = []
     for model_name, model in models.items():
+        if not runs(settings, models, model_name):
+            continue
+        wanted = [i for i, name in model.names.items() if name not in settings["ignore"]]
+        if not wanted:
+            continue  # every class of this model is ignored
         res = model.track(image, persist=True, tracker="bytetrack.yaml",
-                          conf=MIN_CONF[model_name], device=device, verbose=False)[0]
+                          conf=settings["conf"][model_name], iou=settings["iou"],
+                          classes=wanted, device=device, verbose=False)[0]
         boxes = res.boxes
         ids = boxes.id.int().tolist() if boxes.id is not None else [None] * len(boxes)
         for tid, c, s, box in zip(ids, boxes.cls.tolist(), boxes.conf.tolist(),
@@ -165,6 +224,7 @@ def worker():
 
         device = pick_device()
         models = {name: YOLO(path) for name, path in MODELS.items()}
+        shared.class_names = {name: list(m.names.values()) for name, m in models.items()}
         log.info("running models %s on %s", list(models), device)
         src = int(SOURCE) if SOURCE.isdigit() else SOURCE
         cap = vision_core.Capture(src, 640)
@@ -180,8 +240,14 @@ def worker():
                     break
                 continue
 
+            if shared.reset_requested:  # start counting objects from 1 again
+                shared.reset_requested = False
+                shared.resets += 1
+                object_ids = ObjectIds()
+
+            settings = shared.settings
             t0 = time.time()
-            objects = detect(models, item["image"], device)
+            objects = detect(models, item["image"], device, settings)
             infer_ms = (time.time() - t0) * 1000.0
 
             counts = {}
@@ -201,12 +267,13 @@ def worker():
                 fps = frames / (time.time() - t_fps)
                 frames, t_fps = 0, time.time()
 
-            stats = {"status": "running", "models": list(models), "fps": round(fps, 1),
+            in_use = [m for m in models if runs(settings, models, m)]
+            stats = {"status": "running", "models": in_use, "fps": round(fps, 1),
                      "infer_ms": round(infer_ms, 1), "frame_id": item["id"],
                      "tracked_now": len(objects), "total_unique": object_ids.total,
                      "detections": [{"id": d["id"], "cls": d["cls"], "conf": d["conf"]}
                                     for d in objects],
-                     "counts": counts}
+                     "counts": counts, "resets": shared.resets}
 
             with shared.cond:
                 shared.jpeg = buf.tobytes()
@@ -267,6 +334,30 @@ def stream():
 @app.get("/stats")
 def stats():
     return JSONResponse(shared.stats)
+
+
+@app.get("/settings")
+def get_settings():
+    return {"settings": shared.settings, "classes": shared.class_names}
+
+
+@app.post("/settings")
+def change_settings(new: Settings):
+    settings = new.model_dump()
+    settings["conf"] = {**shared.settings["conf"], **settings["conf"]}
+    try:
+        save_settings(settings)
+    except OSError:
+        log.exception("could not save settings")
+        return JSONResponse({"error": "could not save settings"}, status_code=500)
+    shared.settings = settings
+    return {"settings": settings}
+
+
+@app.post("/reset")
+def reset_count():
+    shared.reset_requested = True
+    return {"reset": True}
 
 
 @app.websocket("/ws")

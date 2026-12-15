@@ -28,6 +28,7 @@ body {
 /* ---------- Top bar ---------- */
 header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     padding: 12px 24px;
@@ -77,19 +78,56 @@ h1 {
     background: var(--bad);
 }
 
+/* Dashboard / Settings tabs */
+nav {
+    display: flex;
+    gap: 4px;
+    margin-left: 24px;
+}
+
+nav button {
+    padding: 8px 16px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: white;
+    font: inherit;
+    font-size: 14px;
+    opacity: 0.8;
+    cursor: pointer;
+}
+
+nav button:hover {
+    opacity: 1;
+    background: rgb(255 255 255 / 0.1);
+}
+
+nav button[aria-selected="true"] {
+    background: white;
+    color: var(--brand);
+    font-weight: 600;
+    opacity: 1;
+}
+
+nav button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
+
 /* ---------- Page layout: big video, narrow list ---------- */
 main {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 340px;
     gap: 20px;
-    max-width: 1500px;
+    max-width: 1800px;
     margin: 0 auto;
     padding: 20px 24px;
 }
 
 .viewer,
 .detections,
-.recent {
+.recent,
+.card {
     background: var(--panel);
     border-radius: 10px;
     box-shadow: 0 2px 8px rgb(22 48 92 / 0.15);
@@ -125,6 +163,33 @@ main {
 dt {
     font-size: 13px;
     opacity: 0.8;
+}
+
+/* Small button next to "Total seen" */
+.reset {
+    margin-left: 6px;
+    padding: 1px 8px;
+    border: 1px solid rgb(255 255 255 / 0.5);
+    border-radius: 4px;
+    background: none;
+    color: white;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.reset:hover {
+    background: rgb(255 255 255 / 0.15);
+}
+
+.reset:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
+
+.reset:disabled {
+    cursor: default;
+    opacity: 0.5;
 }
 
 dd {
@@ -277,11 +342,172 @@ td:last-child {
     font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Settings page ---------- */
+main[hidden] {
+    display: none;
+}
+
+.settings {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;         /* panels only as tall as their content */
+}
+
+/* The left side stays on screen while you scroll the controls */
+.settings-left {
+    position: sticky;
+    top: 20px;
+    display: grid;
+    gap: 20px;
+}
+
+.preview-info {
+    padding: 12px 20px;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.controls {
+    display: grid;
+    gap: 20px;
+    align-content: start;
+}
+
+.card-body {
+    display: grid;
+    gap: 8px;
+    padding: 16px 20px;
+}
+
+.card-body label {
+    font-size: 14px;
+}
+
+output {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+select {
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+}
+
+input[type="range"] {
+    width: 100%;
+    margin-bottom: 8px;
+    accent-color: var(--brand);
+}
+
+.hint {
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 8px;
+}
+
+/* Class checkboxes, one group per model */
+.class-group {
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+
+.class-group + .class-group {
+    margin-top: 12px;
+}
+
+.group-title {
+    padding: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.group-title button {
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--brand);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.class-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 4px 12px;
+    max-height: 220px;          /* the everyday model has 80 classes */
+    overflow-y: auto;
+    font-size: 14px;
+}
+
+.class-list label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.class-list input {
+    accent-color: var(--brand);
+}
+
+.saved {
+    min-height: 20px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
 #recent:empty::after {
     content: "New objects will appear here";
     display: block;
     padding: 8px 0;
     color: var(--muted);
+}
+
+/* ---------- Tall screens: use the extra height ---------- */
+@media (min-width: 901px) and (min-height: 1000px) {
+    /* Dashboard: "Recently seen" becomes a wide panel at the bottom */
+    #dashboard {
+        grid-template-rows: auto 1fr;
+        min-height: calc(100vh - 65px);   /* the page minus the top bar */
+    }
+
+    .side {
+        display: contents;      /* its two panels join the page grid */
+    }
+
+    .detections {
+        contain: size;          /* as tall as the video, scroll when longer */
+    }
+
+    .recent {
+        grid-column: 1 / -1;    /* full width */
+        contain: size;          /* fill the space left, scroll when longer */
+        min-height: 200px;
+    }
+
+    #recent {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        column-gap: 32px;
+    }
+
+    #recent li:last-child {
+        border-bottom: 1px solid var(--line);
+    }
+
+    /* Settings: room for more classes */
+    .class-list {
+        max-height: 420px;
+    }
 }
 
 /* ---------- Tablets: list goes under the video ---------- */
@@ -296,6 +522,14 @@ td:last-child {
         grid-template-rows: auto auto;
     }
 
+    .settings {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .settings-left {
+        position: static;
+    }
+
     .detections {
         min-height: 160px;
     }
@@ -305,6 +539,12 @@ td:last-child {
 @media (max-width: 560px) {
     header {
         padding: 12px 16px;
+    }
+
+    nav {
+        order: 1;               /* tabs go on their own row */
+        width: 100%;
+        margin-left: 0;
     }
 
     .numbers {
