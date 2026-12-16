@@ -146,7 +146,7 @@ main {
 /* ---------- Four numbers under the video ---------- */
 .numbers {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: 1fr 1.6fr 1fr 1fr;   /* "Total seen" is wider for its button */
     background: var(--brand);
     color: white;
 }
@@ -165,31 +165,58 @@ dt {
     opacity: 0.8;
 }
 
-/* Small button next to "Total seen" */
+/* "Total seen" box: number on the left, Reset button on the right */
+.numbers .with-button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.numbers .with-button > div {
+    padding: 0;
+    border: none;
+    white-space: nowrap;
+}
+
 .reset {
-    margin-left: 6px;
-    padding: 1px 8px;
-    border: 1px solid rgb(255 255 255 / 0.5);
-    border-radius: 4px;
-    background: none;
-    color: white;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border: none;
+    border-radius: 8px;
+    background: white;
+    color: var(--brand);
     font: inherit;
-    font-size: 12px;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
     cursor: pointer;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+
+.reset span {
+    font-size: 18px;
+    line-height: 1;
 }
 
 .reset:hover {
-    background: rgb(255 255 255 / 0.15);
+    background: #e6ecf5;
+}
+
+.reset:active {
+    transform: translateY(1px);
 }
 
 .reset:focus-visible {
-    outline: 2px solid white;
+    outline: 3px solid var(--wait);
     outline-offset: 2px;
 }
 
 .reset:disabled {
     cursor: default;
-    opacity: 0.5;
+    opacity: 0.6;
 }
 
 dd {
@@ -549,6 +576,12 @@ input[type="range"] {
 
     .numbers {
         grid-template-columns: 1fr 1fr;
+    }
+
+    /* Phones: button goes under the number */
+    .numbers .with-button {
+        flex-direction: column;
+        align-items: flex-start;
     }
 
     .numbers div:nth-child(odd) {

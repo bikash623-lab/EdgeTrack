@@ -37,11 +37,14 @@
 
             <dl class="numbers">
                 <div><dt>In view now</dt><dd id="now">-</dd></div>
-                <div>
-                    <dt>Total seen
-                        <button type="button" id="reset" class="reset">Reset</button>
-                    </dt>
-                    <dd id="total">-</dd>
+                <div class="with-button">
+                    <div>
+                        <dt>Total seen</dt>
+                        <dd id="total">-</dd>
+                    </div>
+                    <button type="button" id="reset" class="reset">
+                        <span aria-hidden="true">&#8634;</span> Reset Count
+                    </button>
                 </div>
                 <div><dt>Frames per second</dt><dd id="fps">-</dd></div>
                 <div><dt>Detection time (ms)</dt><dd id="ms">-</dd></div>
