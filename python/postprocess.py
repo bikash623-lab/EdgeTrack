@@ -75,6 +75,29 @@ def decode(output, conf_threshold = 0.25):
     return boxes, scores, class_ids
     
 
+def undo_letterbox(boxes, scale, pad_x, pad_y, orig_w, orig_h):
+    boxes = boxes.copy()    # don't change the caller's array
+    boxes[:, [0, 2]] = (boxes[:, [0, 2]] - pad_x) / scale     # x1, x2: remove side padding, undo the shrink
+    boxes[:, [1, 3]] = (boxes[:, [1, 3]] - pad_y) /scale     # y1, y2: remove top padding, undo the shrink
+    boxes[:, [0, 2]] = np.clip(boxes[:, [0, 2]], 0, orig_w) # keep x inside the frame
+    boxes[:, [1, 3]] = np.clip(boxes[:, [1, 3]], 0, orig_h) ## keep y inside the frame
+    return boxes
+    
+
+
+def postprocess(output, scale, pad_x, pad_y, orig_w, orig_h,
+                conf_threshold= 0.25, iou_threshold=0.5):
+    boxes, scores, class_ids = decode(output, conf_threshold) # 1. filter + convert
+    if len(boxes) == 0:
+        return boxes, scores, class_ids
+    
+    keep =nms(boxes.tolist(), scores.tolist(), class_ids.tolist(), iou_threshold)   #remove duplicates
+    boxes, scores, class_ids = boxes[keep], scores[keep] , class_ids[keep]
+    
+    boxes = undo_letterbox(boxes, scale, pad_x, pad_y, orig_w, orig_h)
+    return boxes, scores, class_ids
+
+
 if __name__ == "__main__":
     # nms test and fake data decode test go here
     boxes = [(10,10,50,50), (12,12,52,52), (100,100,150,150)]
@@ -85,3 +108,7 @@ if __name__ == "__main__":
     fake[0,0:4, 5] = [320, 240, 100, 60]
     fake[0,4 + 16, 5] = 0.9
     print(decode(fake))
+    
+    boxes_in = np.array([[100, 200, 300, 400]], dtype=np.float32)
+    print(undo_letterbox(boxes_in, scale=0.5, pad_x=0, pad_y=140, orig_w=1280, orig_h=720))
+    # expect [[200. 120. 600. 520.]]
