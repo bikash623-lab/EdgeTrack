@@ -1,7 +1,9 @@
 #include "capture_runner.hpp"
 
 CaptureRunner::CaptureRunner(std::unique_ptr<FrameSource> source, int size, bool live):
-    source_(std::move(source)), letterbox_(size), queue_(4, live) {};
+    // Live camera: hold only the newest frame, so we never run the models on an old one.
+    // Video file: a small buffer, and the producer waits, so no frame is lost.
+    source_(std::move(source)), letterbox_(size), queue_(live ? 1 : 4, live) {};
 
 CaptureRunner::~CaptureRunner() {stop();}
 

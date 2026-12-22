@@ -115,6 +115,7 @@ class Shared:
         self.class_names = {}  # model name -> its class names, once the models load
         self.reset_requested = False  # set by POST /reset, handled by the worker
         self.resets = 0  # how many resets so far, so every open page can notice one
+        self.viewers = 0  # open /stream connections; no viewers = skip drawing + JPEG
         self.stats = {"status": "starting", "models": list(MODELS),
                       "fps": 0.0, "infer_ms": 0.0, "frame_id": 0,
                       "tracked_now": 0, "total_unique": 0,
@@ -257,10 +258,13 @@ def worker():
             # Steady order, so rows don't jump around. Objects without an ID go last.
             objects.sort(key=lambda d: (d["id"] is None, d["id"] or 0))
 
-            ok, buf = cv2.imencode(".jpg", draw(item["image"], objects),
-                                   [cv2.IMWRITE_JPEG_QUALITY, 80])
-            if not ok:
-                continue
+            jpeg = None
+            if shared.viewers > 0:  # only draw + encode when someone is watching
+                ok, buf = cv2.imencode(".jpg", draw(item["image"], objects),
+                                       [cv2.IMWRITE_JPEG_QUALITY, 80])
+                if not ok:
+                    continue
+                jpeg = buf.tobytes()
 
             frames += 1
             if time.time() - t_fps >= 1.0:
@@ -276,9 +280,10 @@ def worker():
                      "counts": counts, "resets": shared.resets}
 
             with shared.cond:
-                shared.jpeg = buf.tobytes()
                 shared.stats = stats  # whole-dict swap, so readers never see half
-                shared.frame_no += 1
+                if jpeg is not None:
+                    shared.jpeg = jpeg
+                    shared.frame_no += 1
                 shared.cond.notify_all()
         shared.stats = dict(shared.stats, status="stopped")
     except Exception:
@@ -313,16 +318,22 @@ def index():
 
 
 def mjpeg():
-    last = 0  # frame_no is 0 until the first picture exists
-    while shared.running:
+    with shared.cond:
+        shared.viewers += 1
+        last = shared.frame_no  # wait for a fresh picture, not one left from before
+    try:
+        while shared.running:
+            with shared.cond:
+                shared.cond.wait_for(lambda: shared.frame_no != last or not shared.running,
+                                     timeout=2.0)
+                if shared.frame_no == last:
+                    continue
+                last, jpeg = shared.frame_no, shared.jpeg
+            yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                   + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
+    finally:
         with shared.cond:
-            shared.cond.wait_for(lambda: shared.frame_no != last or not shared.running,
-                                 timeout=2.0)
-            if shared.frame_no == last:
-                continue
-            last, jpeg = shared.frame_no, shared.jpeg
-        yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-               + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
+            shared.viewers -= 1  # runs when the browser tab closes
 
 
 @app.get("/stream")

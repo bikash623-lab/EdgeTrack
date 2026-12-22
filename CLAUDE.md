@@ -35,12 +35,12 @@ python server/app.py
 
 Env vars: `SOURCE` (camera index or video path, default `0`), `MODEL` (`coco`|`parcel`, runs only that model; default is all), `COCO_MODEL`/`PARCEL_MODEL` (weight paths, default `models/yolo26n.pt` / `models/parcel_best.pt`), `CONF` (default `0.25`), `PARCEL_CONF` (parcel model's starting limit, default `0.6`), `DEVICE` (`cpu`|`mps`|`cuda`, default fastest available), `HOST` (default `127.0.0.1` — the server has no auth, so only use `0.0.0.0` on a trusted network), `PORT` (default `8000`). Models whose file is missing are skipped. The Settings tab (models to run, confidence, IoU, ignored classes) saves to `settings.json`, which overrides `CONF`/`PARCEL_CONF` once it exists. `web/index.html` is served at `/` if present, otherwise a minimal fallback page.
 
-Endpoints: `GET /stream` (MJPEG), `GET /stats`, `GET /settings`, `POST /settings`, `POST /reset` (restart the object count), `WS /ws` (stats every 200 ms).
+Endpoints: `GET /stream` (MJPEG), `GET /stats`, `GET /settings`, `POST /settings`, `POST /reset` (restart the object count), `WS /ws` (stats every 200 ms). Frames are only drawn and JPEG-encoded while at least one `/stream` client is connected.
 
 ## Architecture (cpp_core)
 
 - **`FrameSource`** (`frame_source.hpp`) — abstract `read(Frame&)`; `Frame` = image + id + timestamp.
 - **`VideoSource`** (`video_source.{hpp,cpp}`) — `cv::VideoCapture` over a camera index (AVFoundation) or a file path; retries a failed read up to ~10×50 ms.
 - **`LetterboxPreprocessor`** (`preprocessor.{hpp,cpp}`) — aspect-preserving resize into a `size×size` gray (114) canvas; exposes `scale()/padX()/padY()` for mapping boxes back. The older `Resize/Normalize/Denoise/Edge` preprocessors are still there but unused.
-- **`FrameQueue<T>` / `CaptureRunner`** (`capture_runner.{hpp,cpp}`) — background thread: read → letterbox → bounded queue (size 4). Live cameras use drop-oldest; video files block the producer so no frame is lost. `get(timeoutMs)` returns `std::optional<ProcessedFrame>`; `finished()` is true once the source is exhausted and the queue drained. `start()` is a no-op if already started; a runner cannot be restarted after `stop()`.
+- **`FrameQueue<T>` / `CaptureRunner`** (`capture_runner.{hpp,cpp}`) — background thread: read → letterbox → bounded queue. Live cameras keep only the newest frame (size 1, drop-oldest); video files use size 4 and block the producer so no frame is lost. `get(timeoutMs)` returns `std::optional<ProcessedFrame>`; `finished()` is true once the source is exhausted and the queue drained. `start()` is a no-op if already started; a runner cannot be restarted after `stop()`.
 - **`bindings.cpp`** — exposes `vision_core.Capture(camera:int | path:str, size=640)` with `start/stop/finished/get(timeout_ms)`; `get` releases the GIL while waiting and returns a dict (`image` as HxWx3 uint8 NumPy, `id`, `timestamp`, `orig_w`, `orig_h`, `scale`, `pad_x`, `pad_y`) or `None`.
