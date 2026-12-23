@@ -4,6 +4,8 @@ runs/
 mlruns/
 .cache/
 compile_commands.json
+__pycache__/
+*.pyc
 _archive/
 captures/
 

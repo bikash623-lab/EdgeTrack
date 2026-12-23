@@ -13,7 +13,7 @@ def cxcywh_to_xyxy(s): # this convert back to xyxy
     return np.array([cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0])
 
 class Track(object):
-    """One object: it's kalman filter plus bookkeeping"""
+    """One object: its Kalman filter plus bookkeeping"""
     
     def __init__(self, track_id, box, class_id, score):
         cx, cy, w, h = xyxy_to_cxcywh(box)
@@ -44,7 +44,7 @@ class Tracker(object):
     def __init__(self, iou_threshold=0.3, max_missed=15, min_hits=3):
         self.iou_threshold = iou_threshold  # min overlap to call it "same object"
         self.max_missed = max_missed    # frames an unseen track survives
-        self.min_hits = min_hits        # detection before and ID is shown
+        self.min_hits = min_hits        # detections before an ID is shown
         self.tracks = []
         self.next_id = 1
     
@@ -59,8 +59,44 @@ class Tracker(object):
         pairs = []
         for ti, pb in enumerate(predicted):
             for di, db in enumerate(boxes):
-                if self.tracks[ti].class_ids != class_ids[di]:
+                if self.tracks[ti].class_id != class_ids[di]:
                     continue
                 iou = compute_IoU(pb, db)
                 if iou >= self.iou_threshold:
-                    pairs.append(())    
+                    pairs.append((iou, ti, di))    
+        pairs.sort(reverse=True)
+        
+        matched_t, matched_d = set(), set()
+        for iou, ti, di in pairs:
+            if ti in matched_t or di in matched_d:
+                continue
+            matched_t.add(ti)
+            matched_d.add(di)
+            
+            # 3. UPDATE: matched track blends the detection into its filter
+            self.tracks[ti].update(boxes[di], class_ids[di], scores[di])
+        
+        # 4a. unmatched tracks: object not seen this frame
+        for ti, t in enumerate(self.tracks):
+            if ti not in matched_t:
+                t.missed += 1
+        
+        # 4b. unmatched detection: new object get new tracks
+        for di, b in enumerate(boxes):
+            if di not in matched_d:
+                self.tracks.append(Track(self.next_id, b, class_ids[di], scores[di]))
+                self.next_id += 1
+        
+        # 5. drop tracks that were gone too long. Unconfirmed tracks (likely a
+        #    one-off false detection) go on their first miss, so no ghosts linger.
+        self.tracks = [t for t in self.tracks
+                       if t.missed <= self.max_missed
+                       and not (t.hits < self.min_hits and t.missed > 0)]
+        
+        # 6. report: confirmed tracks that were seen this frame
+        out = []
+        for t in self.tracks:
+            if t.missed == 0 and t.hits >= self.min_hits:
+                b = t.box()
+                out.append((t.id, b[0], b[1], b[2], b[3], t.class_id, t.score))
+        return out
