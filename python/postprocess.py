@@ -49,7 +49,7 @@ def nms(boxes, scores, class_ids, iou_threshold = 0.5):
 
 import numpy as np
 
-def decode(output, conf_threshold = 0.25):
+def decode(output, conf_threshold = 0.5):
     #output has shape(1, 84, 8400)
     preds = output[0].T  #[0] drops the batch dim -> (84, 8400)
     boxes_cxcywh = preds[:, :4] # all rows, first 4 columns: cx, cy, w, h

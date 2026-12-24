@@ -41,7 +41,7 @@ class Track(object):
 
 
 class Tracker(object):
-    def __init__(self, iou_threshold=0.3, max_missed=15, min_hits=3):
+    def __init__(self, iou_threshold=0.3, max_missed=45, min_hits=3):
         self.iou_threshold = iou_threshold  # min overlap to call it "same object"
         self.max_missed = max_missed    # frames an unseen track survives
         self.min_hits = min_hits        # detections before an ID is shown
@@ -81,22 +81,31 @@ class Tracker(object):
             if ti not in matched_t:
                 t.missed += 1
         
-        # 4b. unmatched detection: new object get new tracks
+        # 4b. unmatched detections: new objects get new tracks (ID is assigned later, when confirmed)
         for di, b in enumerate(boxes):
             if di not in matched_d:
-                self.tracks.append(Track(self.next_id, b, class_ids[di], scores[di]))
-                self.next_id += 1
-        
+                self.tracks.append(Track(None, b, class_ids[di], scores[di]))
+                
         # 5. drop tracks that were gone too long. Unconfirmed tracks (likely a
         #    one-off false detection) go on their first miss, so no ghosts linger.
-        self.tracks = [t for t in self.tracks
-                       if t.missed <= self.max_missed
-                       and not (t.hits < self.min_hits and t.missed > 0)]
+        kept = []
+        for t in self.tracks:
+            too_old = t.missed > self.max_missed
+            unconfirmed_miss = t.hits < self.min_hits and t.missed > 0
+            if too_old or unconfirmed_miss:
+                if t.id is not None:
+                    print("DROP track", t.id, "class", t.class_id, "hits", t.hits, "missed", t.missed)
+            else:
+                kept.append(t)
+        self.tracks = kept
         
         # 6. report: confirmed tracks that were seen this frame
         out = []
         for t in self.tracks:
             if t.missed == 0 and t.hits >= self.min_hits:
+                if t.id is None:                 # first time confirmed: give it a real ID now
+                    t.id = self.next_id
+                    self.next_id += 1
                 b = t.box()
                 out.append((t.id, b[0], b[1], b[2], b[3], t.class_id, t.score))
         return out
