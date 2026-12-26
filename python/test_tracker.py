@@ -34,8 +34,9 @@ def test_one_off_false_detection_leaves_no_ghost():
     tr = Tracker()
     out = tr.update([[0, 0, 50, 50]], [0.9], [0])  # seen once, never again
     assert out == [], "unconfirmed track must not be reported"
-    tr.update([], [], [])
-    assert len(tr.tracks) == 0, "unconfirmed track should be dropped on its first miss"
+    for _ in range(tr.tentative_misses + 1):       # empty frames until it must die
+        tr.update([], [], [])
+    assert len(tr.tracks) == 0, "unconfirmed track should be dropped after its allowed misses"
 
 
 if __name__ == "__main__":

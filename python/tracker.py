@@ -12,6 +12,12 @@ def cxcywh_to_xyxy(s): # this convert back to xyxy
     cx, cy, w, h = s[0], s[1], max(s[2], 1), max(s[3], 1) # keep size positive
     return np.array([cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0])
 
+VEHICLE = {2, 3, 5, 7}      # car, motorcycle, bus, track
+def same_group(a, b):
+    a, b = int(a), int(b)
+    return a == b or (a in VEHICLE and b in VEHICLE)
+
+
 class Track(object):
     """One object: its Kalman filter plus bookkeeping"""
     
@@ -21,6 +27,7 @@ class Track(object):
         self.kf = box_tracker(cx, cy, w, h)
         self.class_id = class_id
         self.score = score
+        self.votes = {int(class_id) : float(score)}     # total score per class seen so far
         self.hits = 1   # how many frames it was really detected
         self.missed = 0 # frames in a row without a detection
         
@@ -30,7 +37,9 @@ class Track(object):
     
     def update(self, box, class_id, score):
         self.kf.update(xyxy_to_cxcywh(box))
-        self.class_id = class_id
+        c = int(class_id)
+        self.votes[c] = self.votes.get(c, 0.0) + float(score)
+        self.class_id = max(self.votes, key=self.votes.get)     # label wit the most total score
         self.score = score
         self.hits += 1
         self.missed = 0
@@ -41,8 +50,9 @@ class Track(object):
 
 
 class Tracker(object):
-    def __init__(self, iou_threshold=0.3, max_missed=45, min_hits=3):
+    def __init__(self, iou_threshold=0.3, max_missed=45, min_hits=3, tentative_misses=2):
         self.iou_threshold = iou_threshold  # min overlap to call it "same object"
+        self.tentative_misses = tentative_misses   # misses a not-yet-confirmed track may have
         self.max_missed = max_missed    # frames an unseen track survives
         self.min_hits = min_hits        # detections before an ID is shown
         self.tracks = []
@@ -59,7 +69,7 @@ class Tracker(object):
         pairs = []
         for ti, pb in enumerate(predicted):
             for di, db in enumerate(boxes):
-                if self.tracks[ti].class_id != class_ids[di]:
+                if not same_group(self.tracks[ti].class_id, class_ids[di]):
                     continue
                 iou = compute_IoU(pb, db)
                 if iou >= self.iou_threshold:
@@ -91,7 +101,7 @@ class Tracker(object):
         kept = []
         for t in self.tracks:
             too_old = t.missed > self.max_missed
-            unconfirmed_miss = t.hits < self.min_hits and t.missed > 0
+            unconfirmed_miss = t.hits < self.min_hits and t.missed > self.tentative_misses
             if too_old or unconfirmed_miss:
                 if t.id is not None:
                     print("DROP track", t.id, "class", t.class_id, "hits", t.hits, "missed", t.missed)
