@@ -11,7 +11,8 @@ from tracker import Tracker
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # project folder
 MODEL = os.path.join(ROOT, "models", "yolo26n.onnx")
 SOURCE = sys.argv[1] if len(sys.argv) > 1 else "0" # "0" = camera or a video file path
-OUT = "tracked.mp4"
+OUT = os.path.join(ROOT, "runs", "tracked.mp4")   # runs/ is gitignored
+os.makedirs(os.path.dirname(OUT), exist_ok=True)
 
 def letterbox(frame, size=640):
     h, w = frame.shape[:2]
@@ -43,7 +44,7 @@ try:
         x = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
         x = x.transpose(2, 0, 1)[None]
         out = sess.run(None, {input_name: x})[0]
-        boxes, scores, class_ids = postprocess(out, scale, pad_x, pad_y, w, h)
+        boxes, scores, class_ids = postprocess(out, scale, pad_x, pad_y, w, h, conf_threshold=0.55, iou_threshold=0.25)
         for b in boxes:                                  # raw detections, thin white
             cv2.rectangle(frame, (int(b[0]), int(b[1])), (int(b[2]), int(b[3])), (255, 255, 255), 1)
 

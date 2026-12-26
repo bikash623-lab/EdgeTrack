@@ -86,7 +86,7 @@ def undo_letterbox(boxes, scale, pad_x, pad_y, orig_w, orig_h):
 
 
 def postprocess(output, scale, pad_x, pad_y, orig_w, orig_h,
-                conf_threshold= 0.25, iou_threshold=0.5):
+                conf_threshold= 0.25, iou_threshold=0.30):
     boxes, scores, class_ids = decode(output, conf_threshold) # 1. filter + convert
     if len(boxes) == 0:
         return boxes, scores, class_ids
