@@ -32,7 +32,7 @@ class TensorRTBackend(object):
 
     def __init__(self, path):
         import tensorrt as trt 
-        import pycuda.autoint               # noqa: F401 creates the CUDA context
+        import pycuda.autoinit               # noqa: F401 creates the CUDA context
         import pycuda.driver as cuda
         self.cuda = cuda
         
