@@ -2,7 +2,7 @@
 
 import numpy as np 
 from kalman import box_tracker
-from postprocess import compute_IoU
+from postprocess import compute_IoU, iou_matrix
 
 def xyxy_to_cxcywh(b): # convert corner coordinate to center and size
     x1, y1, x2, y2 = b
@@ -67,13 +67,11 @@ class Tracker(object):
         # 2. MATCH: pair predicted boxes with detection by IoU (best pairs first,
         #  only same class, each box used one)
         pairs = []
-        for ti, pb in enumerate(predicted):
-            for di, db in enumerate(boxes):
-                if not same_group(self.tracks[ti].class_id, class_ids[di]):
-                    continue
-                iou = compute_IoU(pb, db)
-                if iou >= self.iou_threshold:
-                    pairs.append((iou, ti, di))    
+        if predicted and boxes:
+            ious = iou_matrix(predicted, boxes)
+            for ti, di in zip(*np.nonzero(ious >= self.iou_threshold)):
+                if same_group(self.tracks[ti].class_id, class_ids[di]):
+                    pairs.append((ious[ti, di], int(ti), int(di)))
         pairs.sort(reverse=True)
         
         matched_t, matched_d = set(), set()

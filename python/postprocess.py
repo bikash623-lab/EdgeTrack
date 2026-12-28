@@ -23,6 +23,21 @@ def compute_IoU(pred_boxes, target_boxes):
         return 0.0
     return intersection/union
 
+
+def iou_matrix(a, b):
+    """IoU of every box in a (N,4) with every box in b (M,4) -> (N, M). xyxy boxes."""
+    a = np.asarray(a, dtype=float).reshape(-1, 4)
+    b = np.asarray(b, dtype=float).reshape(-1, 4)
+    x1 = np.maximum(a[:, None, 0], b[None, :, 0])
+    y1 = np.maximum(a[:, None, 1], b[None, :, 1])
+    x2 = np.minimum(a[:, None, 2], b[None, :, 2])
+    y2 = np.minimum(a[:, None, 3], b[None, :, 3])
+    inter = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
+    area_a = (a[:, 2] - a[:, 0]) * (a[:, 3] - a[:, 1])
+    area_b = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
+    union = area_a[:, None] + area_b[None, :] - inter
+    return inter / np.maximum(union, 1e-9)
+
 # pred_boxes = [11,10,50,51]
 # target_boxes = [10,10,50,50]
 # print(compute_IoU(pred_boxes, target_boxes))
