@@ -1,8 +1,16 @@
 #include "video_source.hpp"
 #include <chrono>
+#include <opencv2/videoio.hpp>
 #include <thread>
 
-VideoSource::VideoSource(int cameraIndex) : cap_(cameraIndex, cv::CAP_AVFOUNDATION) {}
+
+#ifdef __APPLE__
+static const int kCameraApi = cv::CAP_AVFOUNDATION;     // Mac
+#else
+staticstatic const int kCameraApi = cv::CAP_V4L2;
+#endif
+
+VideoSource::VideoSource(int cameraIndex) : cap_(cameraIndex, kCameraApi) {}
 VideoSource::VideoSource(const std::string& path) : cap_(path) {}
 
 bool VideoSource::read(Frame& out) {

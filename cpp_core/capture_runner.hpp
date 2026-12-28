@@ -1,6 +1,7 @@
 #pragma once
 #include "frame_source.hpp"
 #include "preprocessor.hpp"
+#include <opencv2/core/types.hpp>
 #include <queue>
 #include <mutex>
 #include <condition_variable>
@@ -73,10 +74,13 @@ public:
 
 
 struct ProcessedFrame {
-    cv::Mat image; //letterboxed, size x size, BGR
+    cv::Mat image;      // letterboxed, size x size, BGR
+    cv::Mat original;   // the full frame as read, BGR
     long id = 0;
     double timestamp = 0;
-    int origW = 0, origH = 0; // original size, for mapping boxes back
+    int origW = 0, origH = 0; // size of the full frame
+    int viewW = 0, viewH = 0; // size of the part that was letterboxed (the crop, or the whole frame)
+    int cropX = 0, cropY = 0; // top-left corner of that part inside the full frame
     float scale = 1.0f;
     int padX = 0, padY = 0;
 
@@ -90,11 +94,13 @@ private:
     std::unique_ptr<FrameSource> source_;
     LetterboxPreprocessor letterbox_;
     FrameQueue<ProcessedFrame> queue_;
+    cv::Rect crop_;     // empty = no crop
     std::thread thread_;
     std::atomic<bool> stop_{false};
 
 public:
-    CaptureRunner(std::unique_ptr<FrameSource> source, int size, bool live);
+    CaptureRunner(std::unique_ptr<FrameSource> source, int size, bool live,
+    cv::Rect crop = cv::Rect());
     ~CaptureRunner();
     void start();
     void stop();

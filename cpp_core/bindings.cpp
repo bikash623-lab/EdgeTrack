@@ -5,6 +5,11 @@
 #include <string>
 #include "capture_runner.hpp"
 #include "video_source.hpp"
+#include <pybind11/stl.h>
+#include <stdexcept>
+#include <vector>
+
+namespace py = pybind11;
 
 namespace py = pybind11;
 
@@ -16,22 +21,29 @@ static py::array_t<uint8_t> toNumpy(const cv::Mat& m) {
     return arr;
 }
 
+// crop = [x1, y1, x2, y2] in full-frame pixels; an empty list means no crop
+static cv::Rect toRect(const std::vector<int>& c) {
+    if (c.empty()) return cv::Rect();
+    if (c.size() != 4) throw std::invalid_argument("crop must be [x1, y1, x2, y2]");
+    return cv::Rect(c[0], c[1], c[2] - c[0], c[3] - c[1]);
+}
+
 PYBIND11_MODULE(vision_core, m) {
     py::class_<CaptureRunner>(m, "Capture")
         // webcam: live, drops oldest frames when behind
-        .def(py::init([](int camera, int size) {
+        .def(py::init([](int camera, int size, const std::vector<int>& crop) {
             return std::make_unique<CaptureRunner>(
-                std::make_unique<VideoSource>(camera), size, true);
-        }), py::arg("camera"), py::arg("size") = 640)
+                std::make_unique<VideoSource>(camera), size, true, toRect(crop));
+        }), py::arg("camera"), py::arg("size") = 640, py::arg("crop") = std::vector<int>{})
         // video file: keeps every frame
-        .def(py::init([](const std::string& path, int size) {
+        .def(py::init([](const std::string& path, int size, const std::vector<int>& crop) {
             return std::make_unique<CaptureRunner>(
-                std::make_unique<VideoSource>(path), size, false);
-        }), py::arg("path"), py::arg("size") = 640)
+                std::make_unique<VideoSource>(path), size, false, toRect(crop));
+        }), py::arg("path"), py::arg("size") = 640, py::arg("crop") = std::vector<int>{})
         .def("start", &CaptureRunner::start)
         .def("stop", &CaptureRunner::stop)
         .def("finished", &CaptureRunner::finished)
-        .def("get", [](CaptureRunner& self, int timeoutMs) -> py::object {
+        .def("get", [](CaptureRunner& self, int timeoutMs, bool withOriginal) -> py::object {
             std::optional<ProcessedFrame> p;
             {
                 py::gil_scoped_release release;   // don't freeze Python while waiting
@@ -44,9 +56,14 @@ PYBIND11_MODULE(vision_core, m) {
             d["timestamp"] = p->timestamp;
             d["orig_w"] = p->origW;
             d["orig_h"] = p->origH;
+            d["view_w"] = p->viewW;
+            d["view_h"] = p->viewH;
+            d["crop_x"] = p->cropX;
+            d["crop_y"] = p->cropY;
             d["scale"] = p->scale;
             d["pad_x"] = p->padX;
             d["pad_y"] = p->padY;
+            if (withOriginal) d["original"] = toNumpy(p->original);   // extra copy, only if asked
             return d;
-        }, py::arg("timeout_ms") = 1000);
+        }, py::arg("timeout_ms") = 1000, py::arg("with_original") = false);
 }
