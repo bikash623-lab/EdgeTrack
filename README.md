@@ -271,13 +271,12 @@ frame, the number of IDs created and the box-height percentiles.
 The target is the original Jetson Nano (JetPack 4.6, TensorRT 8.2).
 
 ### Results (to fill in)
-
-| Backend | Precision | Time per frame | FPS |
-|---|---|---|---|
-| ONNX Runtime (Mac, baseline) | FP32 | 35 to 37 ms | 27 to 28 |
-| TensorRT (Nano) | FP32 | TBD | TBD |
-| TensorRT (Nano) | FP16 | TBD | TBD |
-| TensorRT (Nano) | INT8 | TBD | TBD |
+| Backend | Precision | Model only (GPU compute, mean) | FPS (model only) | Engine size |
+|---|---|---|---|---|
+| ONNX Runtime (Mac, whole pipeline) | FP32 | 35 to 37 ms | 27 to 28 | n/a |
+| TensorRT (Nano, MAXN) | FP32 | 69.1 ms | 14.5 | 28 MB |
+| TensorRT (Nano, MAXN) | FP16 | 50.2 ms | 19.9 | 13 MB |
+| TensorRT (Nano, MAXN) | INT8 | TBD | TBD | TBD |
 
 Same clip, same settings, same post-processing and tracker code on both
 machines. Only the model backend changes.
