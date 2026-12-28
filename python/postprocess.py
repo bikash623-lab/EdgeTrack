@@ -43,24 +43,26 @@ def iou_matrix(a, b):
 # print(compute_IoU(pred_boxes, target_boxes))
 
 
-def nms(boxes, scores, class_ids, iou_threshold = 0.5):
-    indices = sorted(range(len(boxes)), key= lambda i: scores[i], reverse=True)
-    
+def nms(boxes, scores, class_ids, iou_threshold=0.5):
+    boxes = np.asarray(boxes, dtype=float).reshape(-1, 4)
+    scores = np.asarray(scores)
+    class_ids = np.asarray(class_ids)
+
+    order = np.argsort(-scores, kind="mergesort")    # best score first; ties keep input order
     keep = []
-    
-    while indices:
-        current = indices.pop(0)
-        keep.append(current)
-        
-        remaining = []
-        for idx in indices:
-            different_class = class_ids[idx] != class_ids[current]
-            if different_class or compute_IoU(boxes[current],boxes[idx]) <= iou_threshold:
-                remaining.append(idx)
-        indices = remaining
+
+    while order.size:
+        current = order[0]
+        keep.append(int(current))
+        rest = order[1:]
+        if rest.size == 0:
+            break
+        ious = iou_matrix(boxes[current], boxes[rest])[0]       # current vs ALL the rest at once
+        same_class = class_ids[rest] == class_ids[current]
+        order = rest[~(same_class & (ious > iou_threshold))]    # drop same-class overlaps
     return keep
 
-# d
+# decode
 
 import numpy as np
 

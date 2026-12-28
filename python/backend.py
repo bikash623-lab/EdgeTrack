@@ -68,7 +68,7 @@ class TensorRTBackend(object):
         self.cuda.memcpy_htod(self.d_in, self.h_in)     # CPU -> GPU
         self.context.execute_v2(self.bindings)           # run the engine
         self.cuda.memcpy_dtoh(self.h_out, self.d_out)   # GPU -> CPU (wait for the GPU)       
-        return self.h_out.reshape(self.out_shape)
+        return self.h_out.reshape(self.out_shape).copy()
 
 def load_model(backend, path):
     if backend == "onnx":
