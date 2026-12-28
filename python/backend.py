@@ -36,7 +36,7 @@ class TensorRTBackend(object):
         import pycuda.driver as cuda
         self.cuda = cuda
         
-        logger = trt.logger(trt.Logger.WARNING)
+        logger = trt.Logger(trt.Logger.WARNING)
         with open(path, "rb") as f:
             runtime = trt.Runtime(logger)
             self.engine = runtime.deserialize_cuda_engine(f.read())
