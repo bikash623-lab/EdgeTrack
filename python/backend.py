@@ -64,7 +64,7 @@ class TensorRTBackend(object):
     def infer(self, x):
         if tuple(x.shape) != self.in_shape:
             raise ValueError("input shape %s, engine expects %s" %(x.shape, self.in_shape))
-        np.copyto(self.h_in, x.ravel().dtype(self.h_in.dtype, copy=False))
+        np.copyto(self.h_in, x.ravel().astype(self.h_in.dtype, copy=False))
         self.cuda.memcpy_htod(self.d_in, self.h_in)     # CPU -> GPU
         self.context.execute_v2(self.bindings)           # run the engine
         self.cuda.memcpy_dtoh(self.h_out, self.d_out)   # GPU -> CPU (wait for the GPU)       
