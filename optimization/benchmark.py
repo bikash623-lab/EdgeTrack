@@ -1,7 +1,12 @@
 """Per-stage timing of the whole pipeline.
 
-    python optimization/benchmark.py data/test.mp4 [frames]                  # Mac, ONNX
-    SHOW=0 BACKEND=trt python3 optimization/benchmark.py data/test.mp4       # Nano, TensorRT
+    python optimization/benchmark.py data/test.mp4 [frames]                      # Mac, ONNX
+    SHOW=0 BACKEND=trt python3 optimization/benchmark.py data/test.mp4           # Nano, TensorRT
+    CAPTURE=cpp BACKEND=trt python3 optimization/benchmark.py data/test.mp4      # C++ capture thread
+
+CAPTURE=py  : OpenCV reads and letterboxes in Python (decode and preprocess are timed separately)
+CAPTURE=cpp : vision_core does decode, crop and letterbox on its own thread;
+              "decode" below is the time get() waited, "preprocess" is only BGR->RGB, /255, CHW
 
 Prints the mean time of each stage, so you can see what to optimize.
 Python 3.6 compatible.
@@ -20,6 +25,7 @@ from tracker import Tracker
 from backend import load_model
 
 BACKEND = os.environ.get("BACKEND", "onnx")
+CAPTURE = os.environ.get("CAPTURE", "py")                # "py" or "cpp"
 MODEL = os.path.join(ROOT, "models",
                      "yolo26n.onnx" if BACKEND == "onnx" else "yolov8n_fp16.engine")
 SOURCE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "data", "test.mp4")
@@ -39,30 +45,45 @@ def letterbox(frame, size=640):
     return canvas, scale, pad_x, pad_y
 
 
-print("BACKEND:", BACKEND, "MODEL:", MODEL)
+print("BACKEND:", BACKEND, "CAPTURE:", CAPTURE, "MODEL:", MODEL)
 model = load_model(BACKEND, MODEL)
 tracker = Tracker()
-cap = cv2.VideoCapture(SOURCE)
+
+if CAPTURE == "cpp":
+    sys.path.insert(0, os.path.join(ROOT, "build"))
+    import vision_core
+    cap = vision_core.Capture(SOURCE, 640, list(CROP) if CROP else [])
+    cap.start()
+else:
+    cap = cv2.VideoCapture(SOURCE)
 
 names = ["decode", "preprocess", "model", "postprocess", "tracker"]
 times = dict((n, []) for n in names)
-t_wall = None
 
 for i in range(WARMUP + N):
     t0 = time.perf_counter()
-    ok, frame = cap.read()
-    if not ok:
-        break
-    t1 = time.perf_counter()
 
-    if CROP:
-        cx1, cy1, cx2, cy2 = CROP
-        view = frame[cy1:cy2, cx1:cx2]
+    if CAPTURE == "cpp":
+        f = cap.get(2000)
+        if f is None:
+            break
+        canvas, scale, pad_x, pad_y = f["image"], f["scale"], f["pad_x"], f["pad_y"]
+        vw, vh, cx1, cy1 = f["view_w"], f["view_h"], f["crop_x"], f["crop_y"]
+        t1 = time.perf_counter()
     else:
-        cx1, cy1 = 0, 0
-        view = frame
-    vh, vw = view.shape[:2]
-    canvas, scale, pad_x, pad_y = letterbox(view)
+        ok, frame = cap.read()
+        if not ok:
+            break
+        t1 = time.perf_counter()
+        if CROP:
+            cx1, cy1, cx2, cy2 = CROP
+            view = frame[cy1:cy2, cx1:cx2]
+        else:
+            cx1, cy1 = 0, 0
+            view = frame
+        vh, vw = view.shape[:2]
+        canvas, scale, pad_x, pad_y = letterbox(view)
+
     x = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
     x = x.transpose(2, 0, 1)[None]
     t2 = time.perf_counter()
@@ -82,13 +103,15 @@ for i in range(WARMUP + N):
     tracker.update(boxes, scores, class_ids)
     t5 = time.perf_counter()
 
-    if i == WARMUP:
-        t_wall = t0
     if i >= WARMUP:
         for n, (a, b) in zip(names, [(t0, t1), (t1, t2), (t2, t3), (t3, t4), (t4, t5)]):
             times[n].append(1000.0 * (b - a))
 
-cap.release()
+if CAPTURE == "cpp":
+    cap.stop()
+else:
+    cap.release()
+
 count = len(times["model"])
 if count == 0:
     sys.exit("no frames measured (video shorter than %d frames?)" % WARMUP)
