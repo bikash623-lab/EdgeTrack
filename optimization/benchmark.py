@@ -27,6 +27,12 @@ from postprocess import postprocess
 from tracker import Tracker
 from backend import load_model
 
+POST = os.environ.get("POST", "py")                      # "py" or "cpp"
+if POST == "cpp":
+    sys.path.insert(0, os.path.join(ROOT, "build"))
+    import vision_core
+    postprocess = vision_core.postprocess                # same arguments as the Python one
+
 BACKEND = os.environ.get("BACKEND", "onnx")
 CAPTURE = os.environ.get("CAPTURE", "py")                # "py", "cpp" or "cpp_tensor"
 MODEL = os.path.join(ROOT, "models",
@@ -48,7 +54,7 @@ def letterbox(frame, size=640):
     return canvas, scale, pad_x, pad_y
 
 
-print("BACKEND:", BACKEND, "CAPTURE:", CAPTURE, "MODEL:", MODEL)
+print("BACKEND:", BACKEND, "CAPTURE:", CAPTURE, "POST:", POST, "MODEL:", MODEL)
 model = load_model(BACKEND, MODEL)
 tracker = Tracker()
 

@@ -9,6 +9,8 @@
 #include <pybind11/stl.h>
 #include <stdexcept>
 #include <vector>
+#include <cstdint>
+#include "postprocess.hpp"
 
 namespace py = pybind11;
 
@@ -33,6 +35,38 @@ static cv::Rect toRect(const std::vector<int>& c) {
     if (c.size() != 4) throw std::invalid_argument("crop must be [x1, y1, x2, y2]");
     return cv::Rect(c[0], c[1], c[2] - c[0], c[3] - c[1]);
 }
+
+
+
+using FloatArray = py::array_t<float, py::array::c_style | py::array::forcecast>;
+
+// Same arguments and return values as postprocess() in python/postprocess.py
+static py::tuple postprocessPy(FloatArray output, float scale, int padX, int padY,
+                               int origW, int origH, float conf, double iou) {
+    if (output.ndim() != 3 || output.shape(0) != 1)
+        throw std::invalid_argument("output must have shape (1, channels, candidates)");
+    const int C = (int)output.shape(1), N = (int)output.shape(2);
+    const float* data = output.data();
+
+    Detections d;
+    {
+        py::gil_scoped_release release;       // pure C++ work, Python can run meanwhile
+        d = postprocess(data, C, N, scale, padX, padY, origW, origH, conf, iou);
+    }
+
+    const py::ssize_t n = (py::ssize_t)d.size();
+    py::array_t<float> boxes({n, (py::ssize_t)4});
+    py::array_t<float> scores(n);
+    py::array_t<int64_t> classIds(n);
+    if (n > 0) {
+        std::memcpy(boxes.mutable_data(), d.boxes.data(), d.boxes.size() * sizeof(float));
+        std::memcpy(scores.mutable_data(), d.scores.data(), d.scores.size() * sizeof(float));
+        int64_t* ci = classIds.mutable_data();
+        for (py::ssize_t i = 0; i < n; i++) ci[i] = d.classIds[i];
+    }
+    return py::make_tuple(boxes, scores, classIds);
+}
+
 
 PYBIND11_MODULE(vision_core, m) {
     
@@ -78,4 +112,8 @@ PYBIND11_MODULE(vision_core, m) {
             if (!p->tensor.empty()) d["tensor"] = tensorToNumpy(p->tensor, p->image.rows);
             return d;
         }, py::arg("timeout_ms") = 1000, py::arg("with_original") = false);
+        m.def("postprocess", &postprocessPy,
+        py::arg("output"), py::arg("scale"), py::arg("pad_x"), py::arg("pad_y"),
+        py::arg("orig_w"), py::arg("orig_h"),
+        py::arg("conf_threshold") = 0.25f, py::arg("iou_threshold") = 0.30);
 }

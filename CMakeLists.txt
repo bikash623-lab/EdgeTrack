@@ -12,6 +12,7 @@ add_library(vision_core_lib STATIC
     cpp_core/preprocess_cpu.cpp
     cpp_core/video_source.cpp
     cpp_core/capture_runner.cpp
+    cpp_core/postprocess.cpp
 )
 set_target_properties(vision_core_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(vision_core_lib PUBLIC cpp_core/)
