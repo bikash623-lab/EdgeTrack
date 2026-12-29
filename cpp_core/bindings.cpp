@@ -12,6 +12,7 @@
 #include <cstdint>
 #include "postprocess.hpp"
 
+void bindTracking(pybind11::module_& m);
 namespace py = pybind11;
 
 // Copy a cv::Mat into a NumPy array (H, W, C)
@@ -116,4 +117,5 @@ PYBIND11_MODULE(vision_core, m) {
         py::arg("output"), py::arg("scale"), py::arg("pad_x"), py::arg("pad_y"),
         py::arg("orig_w"), py::arg("orig_h"),
         py::arg("conf_threshold") = 0.25f, py::arg("iou_threshold") = 0.30);
+        bindTracking(m);
 }
