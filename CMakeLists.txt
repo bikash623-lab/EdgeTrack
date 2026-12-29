@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(DefectVision)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)   # -O3. Without this CMake builds with no optimization at all.
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
