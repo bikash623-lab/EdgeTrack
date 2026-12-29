@@ -11,8 +11,6 @@
 
 namespace py = pybind11;
 
-namespace py = pybind11;
-
 // Copy a cv::Mat into a NumPy array (H, W, C)
 static py::array_t<uint8_t> toNumpy(const cv::Mat& m) {
     cv::Mat c = m.isContinuous() ? m : m.clone();
@@ -29,6 +27,9 @@ static cv::Rect toRect(const std::vector<int>& c) {
 }
 
 PYBIND11_MODULE(vision_core, m) {
+    
+    py::module_::import("numpy");
+    { py::array_t<uint8_t> warmUp(1); (void)warmUp; }   // also sets up pybind11's NumPy link now
     py::class_<CaptureRunner>(m, "Capture")
         // webcam: live, drops oldest frames when behind
         .def(py::init([](int camera, int size, const std::vector<int>& crop) {
