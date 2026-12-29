@@ -9,6 +9,7 @@ find_package(pybind11 CONFIG REQUIRED)
 
 add_library(vision_core_lib STATIC
     cpp_core/preprocessor.cpp
+    cpp_core/preprocess_cpu.cpp
     cpp_core/video_source.cpp
     cpp_core/capture_runner.cpp
 )

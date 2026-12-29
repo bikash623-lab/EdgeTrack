@@ -10,6 +10,9 @@
 #include <memory>
 #include <thread>
 #include <atomic>
+#include <vector>
+
+
 
 
 
@@ -83,6 +86,7 @@ struct ProcessedFrame {
     int cropX = 0, cropY = 0; // top-left corner of that part inside the full frame
     float scale = 1.0f;
     int padX = 0, padY = 0;
+    std::vector<float> tensor;      // 1x3xSxS RGB float 0..1, only
 
 };
 
@@ -95,12 +99,13 @@ private:
     LetterboxPreprocessor letterbox_;
     FrameQueue<ProcessedFrame> queue_;
     cv::Rect crop_;     // empty = no crop
+    bool makeTensor_;
     std::thread thread_;
     std::atomic<bool> stop_{false};
 
 public:
     CaptureRunner(std::unique_ptr<FrameSource> source, int size, bool live,
-    cv::Rect crop = cv::Rect());
+    cv::Rect crop = cv::Rect(), bool makeTensor =  false);
     ~CaptureRunner();
     void start();
     void stop();

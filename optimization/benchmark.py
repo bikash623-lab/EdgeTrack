@@ -1,12 +1,15 @@
 """Per-stage timing of the whole pipeline.
 
-    python optimization/benchmark.py data/test.mp4 [frames]                      # Mac, ONNX
-    SHOW=0 BACKEND=trt python3 optimization/benchmark.py data/test.mp4           # Nano, TensorRT
-    CAPTURE=cpp BACKEND=trt python3 optimization/benchmark.py data/test.mp4      # C++ capture thread
+    python optimization/benchmark.py data/test.mp4 [frames]                          # Mac, ONNX
+    SHOW=0 BACKEND=trt python3 optimization/benchmark.py data/test.mp4               # Nano, TensorRT
+    CAPTURE=cpp BACKEND=trt python3 optimization/benchmark.py data/test.mp4          # C++ capture thread
+    CAPTURE=cpp_tensor BACKEND=trt python3 optimization/benchmark.py data/test.mp4   # + C++ conversion
 
-CAPTURE=py  : OpenCV reads and letterboxes in Python (decode and preprocess are timed separately)
-CAPTURE=cpp : vision_core does decode, crop and letterbox on its own thread;
-              "decode" below is the time get() waited, "preprocess" is only BGR->RGB, /255, CHW
+CAPTURE=py         : OpenCV reads and letterboxes in Python (decode and preprocess are timed separately)
+CAPTURE=cpp        : vision_core does decode, crop and letterbox on its own thread;
+                     "decode" below is the time get() waited, "preprocess" is BGR->RGB, /255, CHW in Python
+CAPTURE=cpp_tensor : vision_core also does BGR->RGB, /255, CHW on its thread;
+                     "preprocess" is then almost nothing
 
 Prints the mean time of each stage, so you can see what to optimize.
 Python 3.6 compatible.
@@ -25,7 +28,7 @@ from tracker import Tracker
 from backend import load_model
 
 BACKEND = os.environ.get("BACKEND", "onnx")
-CAPTURE = os.environ.get("CAPTURE", "py")                # "py" or "cpp"
+CAPTURE = os.environ.get("CAPTURE", "py")                # "py", "cpp" or "cpp_tensor"
 MODEL = os.path.join(ROOT, "models",
                      "yolo26n.onnx" if BACKEND == "onnx" else "yolov8n_fp16.engine")
 SOURCE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "data", "test.mp4")
@@ -49,10 +52,10 @@ print("BACKEND:", BACKEND, "CAPTURE:", CAPTURE, "MODEL:", MODEL)
 model = load_model(BACKEND, MODEL)
 tracker = Tracker()
 
-if CAPTURE == "cpp":
+if CAPTURE.startswith("cpp"):
     sys.path.insert(0, os.path.join(ROOT, "build"))
     import vision_core
-    cap = vision_core.Capture(SOURCE, 640, list(CROP) if CROP else [])
+    cap = vision_core.Capture(SOURCE, 640, list(CROP) if CROP else [], CAPTURE == "cpp_tensor")
     cap.start()
 else:
     cap = cv2.VideoCapture(SOURCE)
@@ -63,7 +66,7 @@ times = dict((n, []) for n in names)
 for i in range(WARMUP + N):
     t0 = time.perf_counter()
 
-    if CAPTURE == "cpp":
+    if CAPTURE.startswith("cpp"):
         f = cap.get(2000)
         if f is None:
             break
@@ -84,8 +87,11 @@ for i in range(WARMUP + N):
         vh, vw = view.shape[:2]
         canvas, scale, pad_x, pad_y = letterbox(view)
 
-    x = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-    x = x.transpose(2, 0, 1)[None]
+    if CAPTURE == "cpp_tensor":
+        x = f["tensor"]
+    else:
+        x = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        x = x.transpose(2, 0, 1)[None]
     t2 = time.perf_counter()
 
     out = model.infer(x)
@@ -107,7 +113,7 @@ for i in range(WARMUP + N):
         for n, (a, b) in zip(names, [(t0, t1), (t1, t2), (t2, t3), (t3, t4), (t4, t5)]):
             times[n].append(1000.0 * (b - a))
 
-if CAPTURE == "cpp":
+if CAPTURE.startswith("cpp"):
     cap.stop()
 else:
     cap.release()
