@@ -5,9 +5,9 @@
 
 
 #ifdef __APPLE__
-static const int kCameraApi = cv::CAP_AVFOUNDATION;     // Mac
+static const int kCameraApi = cv::CAP_AVFOUNDATION;   // Mac
 #else
-staticstatic const int kCameraApi = cv::CAP_V4L2;
+static const int kCameraApi = cv::CAP_V4L2;           // Linux / Jetson
 #endif
 
 VideoSource::VideoSource(int cameraIndex) : cap_(cameraIndex, kCameraApi) {}
