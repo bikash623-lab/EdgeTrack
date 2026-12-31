@@ -90,7 +90,7 @@ void BestCropStore::update(const FrameRef& frame, const std::vector<TrackedBox>&
         if (upperBound <= e.quality) continue;
 
         const cv::Mat view = frame.image(cv::Rect(x1, y1, x2 - x1, y2 - y1));
-        const double sharp = sharpness(view);
+        const double sharp = (sharpnessK_ > 0.0) ? sharpness(view) : 0.0;   // skip the work when it is switched off
         const double factor = (sharpnessK_ <= 0.0) ? 1.0 : sharp / (sharp + sharpnessK_);
         const double quality = upperBound * factor;
 

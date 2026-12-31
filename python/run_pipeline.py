@@ -42,17 +42,27 @@ cap.start()
 tracker = vision_core.Tracker(print_drops=False)        # we collect the drops ourselves
 store = vision_core.BestCropStore(OUT, CROP if CROP else [0, 0, 0, 0], COCO_NAMES, SHARP_K)
 
-frames, saved, store_seconds = 0, [], 0.0
+WARMUP = 10                                  # first frames are slower (engine start-up): not counted
+STAGES = ["capture wait", "model", "postprocess", "tracker", "best crops: update", "best crops: save"]
+spent = dict((name, 0.0) for name in STAGES)
+frames, saved = 0, []
 t_start = time.perf_counter()
+t_measure = None
+now = time.perf_counter
 try:
     while True:
+        t0 = now()
         f = cap.get(2000)
         if f is None:
             if cap.finished():
                 break
             continue
+        if frames == WARMUP:
+            t_measure = t0
+        t1 = now()
 
         out = model.infer(f["tensor"])
+        t2 = now()
         boxes, scores, class_ids = vision_core.postprocess(
             out, f["scale"], f["pad_x"], f["pad_y"], f["view_w"], f["view_h"], CONF, IOU)
         keep = [j for j, c in enumerate(class_ids) if int(c) in ALLOWED]
@@ -61,15 +71,22 @@ try:
             boxes[:, [0, 2]] += f["crop_x"]              # back to full-frame pixels
             boxes[:, [1, 3]] += f["crop_y"]
 
-        tracks = tracker.update(boxes, scores, class_ids)
+        t3 = now()
 
-        t0 = time.perf_counter()
+        tracks = tracker.update(boxes, scores, class_ids)
+        t4 = now()
+
         store.update(f["frame"], tracks)                 # keep the best picture of each track
+        t5 = now()
         for drop in tracker.take_drops():                # (track id, class, hits, missed)
             path = store.finish(drop[0])                 # the track ended: save its best picture
             if path:
                 saved.append(path)
-        store_seconds += time.perf_counter() - t0
+        t6 = now()
+
+        if frames >= WARMUP:
+            for name, dt in zip(STAGES, (t1 - t0, t2 - t1, t3 - t2, t4 - t3, t5 - t4, t6 - t5)):
+                spent[name] += dt
         frames += 1
 except KeyboardInterrupt:
     print("stopped")
@@ -83,8 +100,16 @@ by_class = {}
 for p in saved:
     name = os.path.basename(os.path.dirname(p))
     by_class[name] = by_class.get(name, 0) + 1
-print("frames: %d in %.1f s (%.1f FPS, whole loop)" % (frames, elapsed, frames / max(elapsed, 1e-9)))
-print("best-crop work: %.2f ms per frame" % (1000.0 * store_seconds / max(frames, 1)))
+measured = frames - WARMUP
+print("frames: %d in %.1f s" % (frames, elapsed))
+if measured > 0 and t_measure is not None:
+    loop_seconds = time.perf_counter() - t_measure
+    print("\nafter %d warm-up frames, %d frames measured" % (WARMUP, measured))
+    print("%-22s %8s" % ("stage", "ms"))
+    for name in STAGES:
+        print("%-22s %8.1f" % (name, 1000.0 * spent[name] / measured))
+    print("%-22s %8.1f" % ("total of the above", 1000.0 * sum(spent.values()) / measured))
+    print("whole loop: %.1f ms per frame = %.1f FPS\n" % (1000.0 * loop_seconds / measured, measured / loop_seconds))
 print("IDs created: %d, crops saved: %d" % (tracker.next_id - 1, len(saved)))
 for name in sorted(by_class):
     print("  %-14s %d" % (name, by_class[name]))
