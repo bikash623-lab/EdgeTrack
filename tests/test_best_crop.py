@@ -24,7 +24,7 @@ REGION = [100, 0, 900, 600]            # the area the model sees (x1, y1, x2, y2
 
 out_dir = tempfile.mkdtemp()
 try:
-    store = vision_core.BestCropStore(out_dir, REGION, COCO_NAMES)
+    store = vision_core.BestCropStore(out_dir, REGION, COCO_NAMES, 0.0)   # 0.0 = sharpness off for these checks
 
     def frame(k):
         return vision_core.frame_from_array(picture, k, 10.0 + k)
@@ -84,6 +84,7 @@ try:
     with open(os.path.join(out_dir, "crops.csv")) as f:
         lines = f.read().strip().splitlines()
     assert lines[0].startswith("track_id,class,seen"), lines[0]
+    assert "best_sharpness" in lines[0], lines[0]
     assert len(lines) == 4, "header + 3 crops, got %d lines" % len(lines)
     assert lines[1].split(",")[:3] == ["7", "car", "5"], lines[1]
     print("wrote %d JPEGs and crops.csv (%d lines)" % (3, len(lines)))
@@ -96,6 +97,23 @@ try:
         lines = f.read().strip().splitlines()
     assert len(lines) == 5 and sum(1 for l in lines if l.startswith("track_id")) == 1
     print("a second store appends to the same csv")
+
+    # ---- sharpness: a blurry frame with a slightly higher score must lose to a sharp frame
+    noise = np.random.RandomState(0).randint(0, 256, (H, W, 3)).astype(np.uint8)    # very detailed
+    blurry = cv2.GaussianBlur(noise, (0, 0), 4)
+    box = [300, 200, 420, 320]
+
+    def run(k):
+        st = vision_core.BestCropStore(os.path.join(out_dir, "sharp_%g" % k), REGION, COCO_NAMES, k)
+        st.update(vision_core.frame_from_array(blurry, 0, 0.0), [(1, box[0], box[1], box[2], box[3], 2, 0.95)])
+        st.update(vision_core.frame_from_array(noise, 1, 1.0), [(1, box[0], box[1], box[2], box[3], 2, 0.90)])
+        return st.info(1)
+
+    off, on = run(0.0), run(50.0)
+    assert off["frame"] == 0, "without sharpness the higher score wins: %s" % off
+    assert on["frame"] == 1, "with sharpness the sharp frame must win: %s" % on
+    assert on["sharpness"] > 100, on
+    print("sharpness: a sharp frame beats a blurry one with a higher score (sharpness %.0f)" % on["sharpness"])
 finally:
     shutil.rmtree(out_dir, ignore_errors=True)
 print("PASS")

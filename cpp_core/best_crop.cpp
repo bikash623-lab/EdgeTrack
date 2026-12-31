@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sys/stat.h>
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
 namespace {
 
@@ -21,6 +22,21 @@ void makeDirs(const std::string& path) {
     }
 }
 
+// Blur measure: variance of the Laplacian (a sharp picture has strong edges, so a large value).
+// The crop is first shrunk to at most 96 px wide, so the number says how blurry the object is
+// compared with its own size, and does not just grow with the crop size.
+double sharpness(const cv::Mat& bgr) {
+    cv::Mat gray, small, lap;
+    cv::cvtColor(bgr, gray, cv::COLOR_BGR2GRAY);
+    const int w = std::min(96, gray.cols);
+    const int h = std::max(2, gray.rows * w / std::max(1, gray.cols));
+    cv::resize(gray, small, cv::Size(w, h), 0, 0, cv::INTER_AREA);
+    cv::Laplacian(small, lap, CV_64F);
+    cv::Scalar mean, stddev;
+    cv::meanStdDev(lap, mean, stddev);
+    return stddev[0] * stddev[0];
+}
+
 bool fileHasContent(const std::string& path) {
     std::ifstream f(path.c_str());
     return f.good() && f.peek() != std::ifstream::traits_type::eof();
@@ -29,8 +45,8 @@ bool fileHasContent(const std::string& path) {
 }  // namespace
 
 BestCropStore::BestCropStore(const std::string& dir, const std::array<int, 4>& region,
-                             const std::vector<std::string>& classNames)
-    : dir_(dir), region_(region), classNames_(classNames) {
+                             const std::vector<std::string>& classNames, double sharpnessK)
+    : dir_(dir), region_(region), classNames_(classNames), sharpnessK_(sharpnessK) {
     while (dir_.size() > 1 && dir_.back() == '/') dir_.pop_back();
     makeDirs(dir_);
     csvReady_ = fileHasContent(dir_ + "/crops.csv");
@@ -68,13 +84,22 @@ void BestCropStore::update(const FrameRef& frame, const std::vector<TrackedBox>&
         const bool cut = t.x1 <= region[0] + kEdgeMargin || t.y1 <= region[1] + kEdgeMargin ||
                          t.x2 >= region[2] - kEdgeMargin || t.y2 >= region[3] - kEdgeMargin;
         const double area = static_cast<double>(x2 - x1) * (y2 - y1);
-        const double quality = t.score * std::sqrt(area) * (cut ? 0.5 : 1.0);
+        // The sharpness factor is at most 1, so this is the best this frame could possibly score.
+        // If even that cannot beat the current best, skip it without looking at the pixels.
+        const double upperBound = t.score * std::sqrt(area) * (cut ? 0.5 : 1.0);
+        if (upperBound <= e.quality) continue;
+
+        const cv::Mat view = frame.image(cv::Rect(x1, y1, x2 - x1, y2 - y1));
+        const double sharp = sharpness(view);
+        const double factor = (sharpnessK_ <= 0.0) ? 1.0 : sharp / (sharp + sharpnessK_);
+        const double quality = upperBound * factor;
 
         if (quality > e.quality) {                 // only copy pixels when this frame is the best so far
             e.quality = quality;
             e.score = t.score;
+            e.sharpness = sharp;
             e.bestFrame = frame.id;
-            e.crop = frame.image(cv::Rect(x1, y1, x2 - x1, y2 - y1)).clone();
+            e.crop = view.clone();
         }
     }
 }
@@ -93,12 +118,12 @@ std::string BestCropStore::finish(int id) {
 
     std::ofstream csv((dir_ + "/crops.csv").c_str(), std::ios::app);
     if (!csvReady_) {
-        csv << "track_id,class,seen,best_score,best_frame,first_frame,last_frame,first_ts,last_ts,path\n";
+        csv << "track_id,class,seen,best_score,best_sharpness,best_frame,first_frame,last_frame,first_ts,last_ts,path\n";
         csvReady_ = true;
     }
     char line[512];
-    std::snprintf(line, sizeof(line), "%d,%s,%d,%.3f,%ld,%ld,%ld,%.3f,%.3f,%s\n", id,
-                  className(e.classId).c_str(), e.seen, e.score, e.bestFrame, e.firstFrame,
+    std::snprintf(line, sizeof(line), "%d,%s,%d,%.3f,%.1f,%ld,%ld,%ld,%.3f,%.3f,%s\n", id,
+                  className(e.classId).c_str(), e.seen, e.score, e.sharpness, e.bestFrame, e.firstFrame,
                   e.lastFrame, e.firstTs, e.lastTs, path.c_str());
     csv << line;
     return path;
@@ -119,7 +144,7 @@ bool BestCropStore::info(int id, CropInfo& out) const {
     auto it = entries_.find(id);
     if (it == entries_.end()) return false;
     const Entry& e = it->second;
-    out = {e.bestFrame, e.score, e.quality, e.classId, e.seen};
+    out = {e.bestFrame, e.score, e.quality, e.sharpness, e.classId, e.seen};
     return true;
 }
 

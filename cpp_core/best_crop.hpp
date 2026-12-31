@@ -10,7 +10,8 @@
 struct CropInfo {
     long frame;         // frame the best crop came from
     double score;       // detector confidence in that frame
-    double quality;     // score * sqrt(area) * (0.5 if the box was cut by the edge of the view)
+    double quality;     // score * sqrt(area) * edge factor * sharpness factor
+    double sharpness;   // blur measure of the best crop (bigger = sharper)
     int classId;        // latest class of the track
     int seen;           // frames this track was reported in so far
 };
@@ -20,14 +21,19 @@ struct CropInfo {
 //
 //     <dir>/<class name>/id_<id>.jpg      and one line per saved crop in  <dir>/crops.csv
 //
-// "Best" = highest  confidence * sqrt(box area), halved when the box touches the edge of
-// the area the model can see (the object is probably cut off there).
+// "Best" = highest  confidence * sqrt(box area) * edge factor * sharpness factor
+//   edge factor      0.5 when the box touches the edge of the area the model can see
+//                    (the object is probably cut off there), else 1
+//   sharpness factor s / (s + K), between 0 and 1, where s is the variance of the Laplacian
+//                    of the crop shrunk to at most 96 px wide (a blur measure: blurry = small s).
+//                    A crop much sharper than K barely gains; a blurry one loses a lot.
+//                    K = 0 switches sharpness off.
 class BestCropStore {
 public:
     // region = x1, y1, x2, y2 of the area the model sees, in full-frame pixels
     //          (all zeros = the whole frame).
     BestCropStore(const std::string& dir, const std::array<int, 4>& region,
-                  const std::vector<std::string>& classNames);
+                  const std::vector<std::string>& classNames, double sharpnessK = 50.0);
 
     // Call once per frame with the tracks the tracker reported for that frame.
     void update(const FrameRef& frame, const std::vector<TrackedBox>& tracks);
@@ -46,6 +52,7 @@ private:
         cv::Mat crop;
         double quality = -1.0;
         double score = 0.0;
+        double sharpness = 0.0;
         long bestFrame = -1;
         int classId = 0;
         int seen = 0;
@@ -58,6 +65,7 @@ private:
     std::string dir_;
     std::array<int, 4> region_;
     std::vector<std::string> classNames_;
+    double sharpnessK_;
     std::map<int, Entry> entries_;
     bool csvReady_ = false;
 };

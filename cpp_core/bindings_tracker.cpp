@@ -127,9 +127,9 @@ void bindTracking(py::module_& m) {
 
     // ---- best crop per track
     py::class_<BestCropStore>(m, "BestCropStore")
-        .def(py::init<std::string, std::array<int, 4>, std::vector<std::string>>(),
+        .def(py::init<std::string, std::array<int, 4>, std::vector<std::string>, double>(),
              py::arg("dir"), py::arg("region") = std::array<int, 4>{0, 0, 0, 0},
-             py::arg("class_names") = std::vector<std::string>{})
+             py::arg("class_names") = std::vector<std::string>{}, py::arg("sharpness_k") = 50.0)
         .def("update", [](BestCropStore& self, const FrameRef& frame,
                           const std::vector<TrackTuple>& tracks) {
             std::vector<TrackedBox> t;
@@ -163,6 +163,7 @@ void bindTracking(py::module_& m) {
             d["frame"] = i.frame;
             d["score"] = i.score;
             d["quality"] = i.quality;
+            d["sharpness"] = i.sharpness;
             d["class_id"] = i.classId;
             d["seen"] = i.seen;
             return std::move(d);

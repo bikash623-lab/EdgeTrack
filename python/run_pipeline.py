@@ -9,7 +9,7 @@ For every tracked object it keeps the best picture seen and saves it when the tr
     out/crops/<class name>/id_<number>.jpg    and a list in out/crops/crops.csv
 
 Settings (environment variables): BACKEND (onnx|trt), MODEL (path), OUT (folder),
-CROP ("x1,y1,x2,y2" or "none").
+CROP ("x1,y1,x2,y2" or "none"), SHARP_K (sharpness weight, 0 = off).
 """
 import os
 import sys
@@ -33,13 +33,14 @@ crop_text = os.environ.get("CROP", "450,0,1450,1080")
 CROP = [] if crop_text.lower() == "none" else [int(v) for v in crop_text.split(",")]
 ALLOWED = {0, 1, 2, 3, 5, 7}             # person, bicycle, car, motorcycle, bus, truck
 CONF, IOU = 0.3, 0.5
+SHARP_K = float(os.environ.get("SHARP_K", "50"))   # 0 = ignore sharpness when picking the best crop
 
 print("BACKEND:", BACKEND, "MODEL:", MODEL)
 model = load_model(BACKEND, MODEL)
 cap = vision_core.Capture(int(SOURCE) if SOURCE.isdigit() else SOURCE, 640, CROP, True)
 cap.start()
 tracker = vision_core.Tracker(print_drops=False)        # we collect the drops ourselves
-store = vision_core.BestCropStore(OUT, CROP if CROP else [0, 0, 0, 0], COCO_NAMES)
+store = vision_core.BestCropStore(OUT, CROP if CROP else [0, 0, 0, 0], COCO_NAMES, SHARP_K)
 
 frames, saved, store_seconds = 0, [], 0.0
 t_start = time.perf_counter()

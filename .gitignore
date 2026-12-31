@@ -31,3 +31,4 @@ settings.json.tmp
 
 # videos written by demos
 *.mp4
+out/
