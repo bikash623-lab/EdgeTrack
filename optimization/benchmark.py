@@ -54,9 +54,16 @@ def letterbox(frame, size=640):
     return canvas, scale, pad_x, pad_y
 
 
-print("BACKEND:", BACKEND, "CAPTURE:", CAPTURE, "POST:", POST, "MODEL:", MODEL)
+print("BACKEND:", BACKEND, "CAPTURE:", CAPTURE, "POST:", POST,
+      "TRACKER:", os.environ.get("TRACKER", "py"), "MODEL:", MODEL)
 model = load_model(BACKEND, MODEL)
-tracker = Tracker()
+TRACKER = os.environ.get("TRACKER", "py")
+if TRACKER == "cpp":
+    sys.path.insert(0, os.path.join(ROOT, "build"))
+    import vision_core
+    tracker = vision_core.Tracker()
+else:
+    tracker = Tracker()
 
 if CAPTURE.startswith("cpp"):
     sys.path.insert(0, os.path.join(ROOT, "build"))
