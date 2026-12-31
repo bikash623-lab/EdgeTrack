@@ -30,12 +30,12 @@ Video decode,crop,letterbox	C++   (vision_core,own thread)	      Hidden behind t
 BGR to RGB, divide by 255,        C++, same thread                Bit-identical to the NumPy version channel-first
 
 Model	                            Python (backend.py)	            ONNX Runtime on Mac,
-                                                                  TensorRT engine on Jetson   
+                                                                  TensorRT engine on Jetson. The result is downloaded into normal memory (see lessons)   
 
 Decode, class-aware NMS,          C++                             Bit-identical to the Python reference
 undo letterbox	
 
-Kalman filter and tracker	      Python (C++ port is next)	        Python version is the reference
+Kalman filter and tracker	        C++                             Same IDs, classes and drops as the Python reference
 
 Web server and UI	              Python (FastAPI) + HTML/JS/CSS	
 
@@ -52,16 +52,21 @@ cpp_core/             C++ pipeline, built as the Python module `vision_core` (py
   preprocessor.*      crop and letterbox (OpenCV)
   preprocess_cpu.*    BGR -> RGB float tensor (1x3x640x640)
   postprocess.*       decode, NMS, undo letterbox
+  kalman.*            Kalman filter for one box (8 states)
+  tracker.*           multi-object tracker (predict, match, update, IDs)
+  bindings_tracker.cpp  Python interface for the Kalman filter and tracker
   capture_runner.*    capture thread and queue
   bindings.cpp        Python interface
 python/
   backend.py          model.infer(x): ONNX Runtime or TensorRT
   postprocess.py      Python reference for the C++ postprocess
-  kalman.py, tracker.py   Kalman filter and tracker (Python)
+  kalman.py, tracker.py   Python reference for the C++ Kalman filter and tracker
   run_tracker_demo.py     full loop on a camera or video file
   track_live.py       live tracking with Ultralytics ByteTrack
 optimization/
   benchmark.py        per-stage timing
+  profile_model.py    times the five steps inside the model call (Nano)
+  profile_buffers.py  compares ways of moving data between CPU and GPU (Nano)
   export_onnx.py      model export
 server/               FastAPI app and event log
 web/                  HTML, JS and CSS
@@ -92,35 +97,59 @@ C++ capture thread (decode, crop, letterbox)	            93.7 ms	               
 tensor conversion moved into C++	                        86.7 ms	                  11.5
 C++ postprocess, no compiler optimization	                82.3 ms	                  12.1
 Release build (-O3)	                                      75.0 ms	                  13.3
+C++ Kalman filter and tracker	                            65.1 ms	                  15.4
+model output downloaded into normal memory	              62.1 ms	                  16.1
 Tracking output stayed identical through every step (same track IDs, same dropped tracks on the test clip).
 
-Where the time is now (Nano, 75.0 ms)
+Where the time is now (Nano, 62.1.0 ms)
 Stage	                                          Time	                   Share
-Capture hand-off (get() wait and copy)	        3.8 ms	                  5%
+Capture hand-off (get() wait and copy)	        4.2 ms	                  7%
 Preprocess (done on the capture thread)	        0.0 ms	                  0%
-Model (TensorRT)	                              59.4 ms	                  79%
-Postprocess (C++)	                              2.6 ms	                  4%
-Tracker (Python)	                              9.2 ms	                  12%
+Model (TensorRT)	                              55.0 ms	                  89%
+Postprocess (C++, plus a little python glue)	  2.8 ms	                  4%
+Tracker (c++)	                                  0.2 ms	                  0%
 
-The model stage is about 9 ms above the pure GPU time (50.2 ms). That gap is host-to-device copies and Python call overhead.
+The 62.1 ms is the time the main loop spends per frame, so 1000 / 62.1 gives the frame rate. Reading, cropping, letterboxing and converting the next frame takes about 22 ms more, but that runs on the capture thread while the GPU is busy, so it does not show up here. The delay from grabbing a frame to getting its result is therefore longer than 62 ms (an estimate of roughly 80 ms; not measured).
+
+Inside the model stage (Nano)
+optimization/profile_model.py times the five steps inside the model call. Before the output-copy fix:
+
+Step	                                  Time
+Copy input into the pinned buffer	      1.9 ms
+Upload CPU to GPU	                      1.1 ms
+Run the engine on the GPU	              51.3 ms
+Download GPU to CPU	                    0.5 ms
+Reshape and copy the output	            4.6 ms
+
+Copying 2.8 MB should take well under 1 ms. It took 4.6 ms because the CPU reads pinned memory slowly on the Jetson. optimization/profile_buffers.py compared alternatives on the same frame (every variant gave identical numbers):
+
+Variant	                                                                  Time
+Output: pinned download plus copy (old)	                                  4.56 ms
+Output: download straight into a normal array (now)	                      1.78 ms
+Input: copy into pinned buffer plus upload (kept)	                        2.36 ms
+Input: upload straight from the tensor array	                            2.52 ms (no gain)
+Engine with a normal output buffer	                                      50.11 ms
+Engine with managed (unified) memory output	                              55.19 ms (slower)
+
+The model stage fell from 58.5 ms to 55.0 ms. Remaining non-GPU time is about 11 ms per frame: the capture hand-off (4.2 ms), the copies around the engine (about 4.5 ms) and postprocess (2.8 ms).
 
 Capture thread micro-benchmark (Nano, MAXN)
-Mode	                Consumer delay	        get() wait	      FPS
-Image only	          0 ms	                  22.2 ms	          43.6
-Image only	          60 ms (like a model)	  0.8 ms	          16.2
-With original frame	  0 ms	                  22.6 ms	          43.1
-With original frame	  60 ms	                  3.4 ms	          15.6
+Mode	                    Consumer delay	        get()wait	     FPS
+Image only	              0 ms	                  22.2 ms	       43.6
+Image only	              60 ms (like a model)	  0.8 ms	       16.2
+With original frame	      0 ms	                  22.6 ms	       43.1
+With original frame	      60 ms	                  3.4 ms	       15.6
 
 With a model-sized delay, capture work is fully hidden behind the model. Returning the original frame (needed later for best-crop saving) costs about 2.6 ms of copying.
 
 Mac vs Nano (first Python version, same clip)
-Stage	        Mac	     Nano
-decode	      3.1 ms	 12.4 ms
-preprocess	  3.6 ms	 13.6 ms
-model	        32.3 ms	 61.0 ms
-postprocess	  2.0 ms	 22.6 ms
-tracker	      1.5 ms	 24.4 ms
-total	        42.6 ms	134.0 ms
+Stage	           Mac	          Nano
+decode	         3.1 ms	        12.4 ms
+preprocess	     3.6 ms	        13.6 ms
+model	           32.3 ms	      61.0 ms
+postprocess	     2.0 ms	        22.6 ms
+tracker	         1.5 ms	        24.4 ms
+total	           42.6 ms	      134.0 ms
 
 The Mac and the Nano ran different models, so the model-dependent stages are not a pure CPU-speed comparison.
 
@@ -130,26 +159,28 @@ How the speed-up was found
 - Vectorize. One NumPy call computes all IoUs at once. Tracker 24.4 to 8.7 ms, postprocess 22.6 to 13.1 ms.
 - Move the pipeline to C++. A capture thread does decode, crop, letterbox and tensor conversion while the GPU is busy with the previous frame. Postprocess in C++ went from about 13 ms (Python) to 9.1 ms, then to 2.6 ms once the build was optimized.
 - A change that backfired. Returning the model output without copying it out of the page-locked transfer buffer saved 4 ms in the model stage but made postprocess 24 ms slower, with no code change in postprocess. Likely explanation: the CPU reads that memory slowly on the Jetson. Restoring the copy fixed it.
+- Port the tracker. The Kalman filter and tracker in C++ produce the same IDs and drops as the Python ones (see the parity tests). Tracker stage 8.9 ms to 0.1 ms. Python was slow here because every track made several tiny NumPy matrix calls per frame, and each call has a fixed cost.
+- Profile inside the model call. The engine takes 51 ms of the 59 ms; the biggest remaining piece was the 4.6 ms output copy, the same slow-pinned-read effect as in step 5. Downloading into normal memory instead cut it to 1.8 ms. Managed memory and a direct input upload were tried and rejected because the numbers did not support them.
 
 Tracking quality
 
 Measured on the Mac clip with yolo26n, confidence 0.30, NMS IoU 0.50.
 
 Detection settings
-Confidence / NMS IoU	    Detections per check	    IDs created	        Time per frame
-0.55 / 0.25	              5 to 11	                  40	                35.3 ms
-0.40 / 0.50	              9 to 16	                  55	                35.4 ms
-0.30 / 0.50	              12 to 22	                63	                35.2 ms
+Confidence / NMS IoU	      Detections per check	    IDs created	    Time per frame
+0.55 / 0.25	                5 to 11	                  40	            35.3 ms
+0.40 / 0.50	                9 to 16	                  55	            35.4 ms
+0.30 / 0.50	                12 to 22	                63	            35.2 ms
 
 - Fewer IDs does not mean better tracking. At 0.55 far cars and motorbikes are never detected, so they never get an ID.
 - NMS at 0.25 deletes real cars in dense traffic (the car behind overlaps the car in front). 0.5 only removes true duplicates.
 
-
 Crop and tracker changes
-Version	IDs	Tracks with under 10 hits	Box size in model input (smallest / 5% / median)
-No crop, tracker v1	63	6	15 / 28 / 50 px
-Crop to the road, tracker v1	69	15	20 / 41 / 69 px
-Crop, tracker v2 (cross-class match, 2 tentative misses, class vote)	67	13	20 / 41 / 69 px
+Version	                      IDs	          Tracks with under 10 hits	      Box size in model input (smallest / 5% / median)
+No crop, tracker v1	          63	          6	                              15 / 28 / 50 px
+Crop to the road, tracker v1	69	          15	                            20 / 41 / 69 px
+Crop, tracker v2 (cross-class 67	          13	                            20 / 41 / 69 px
+match,2 tentative misses, class vote)	
 
 In original 1080p pixels the median box went from 150 px (no crop) to 116 px (crop): objects 20 to 25 percent smaller are now tracked.
 
@@ -161,12 +192,25 @@ Correctness: parity tests
 
 Every C++ stage is checked against its Python reference. The tests run on both the Mac and the Nano.
 
-Test	What it checks	Result
-tests/test_capture_crop.py	C++ crop and letterbox vs Python on frame 0	max pixel difference 0
-tests/test_preprocess_cpu.py	C++ tensor vs cvtColor, /255, transpose in NumPy	identical
-tests/test_postprocess_parity.py	400 random fake model outputs, an empty output, and 30 real frames	same classes and scores, box difference 0 px
+Test	                               What it checks	                                            Result
+tests/test_                          C++ crop and letterbox vs Python on frame 0	              max pixel difference 0
+capture_crop.py
 
-The tensor conversion divides by 255.0 (instead of multiplying by its reciprocal) so the result is bit-identical to NumPy.
+tests/test_                         C++ tensor vs cvtColor, /255, transpose in NumPy            identical
+preprocess_cpu.py
+
+tests/test_postprocess_             400 random fake model outputs, an empty output,             same classes and scores, box 
+parity.py                           and 30 real frames                                          difference 0 px
+
+tests/test_kalman_                  600 random sequences (47,400 steps) of seen and             worst difference 9e-14
+parity.py                           missed frames, state and uncertainty compared
+
+tests/test_tracker_                 the two tracker unit scenarios, 300 random                  same IDs, classes, live-
+parity.py                           sequences (36,000 frames, 1,741 drop events,                track counts and drops;
+                                    crowds, label flips, duplicate boxes), and the real clip    boxes within 5e-13 px
+
+
+The tensor conversion divides by 255.0 (instead of multiplying by its reciprocal) so the result is bit-identical to NumPy. The Kalman and tracker tests allow tiny rounding differences (the two use different matrix routines) but demand identical decisions. A deliberately broken tie-break made the tracker test fail immediately, so the test does catch ordering bugs.
 
 Build and run
 Mac
@@ -190,6 +234,7 @@ Variable	Values	Meaning
 BACKEND	onnx, trt	model runner
 CAPTURE	py, cpp, cpp_tensor	Python OpenCV, C++ capture thread, or C++ thread plus tensor
 POST	py, cpp	Python or C++ postprocess
+TRACKER	py, cpp	Python or C++ tracker
 SHOW	0, 1	window on or off (use 0 over SSH)
 Jetson Nano (JetPack 4.6.1, Python 3.6)
 
@@ -210,7 +255,7 @@ Build and run (-j2 because of 4 GB RAM):
 bash
 cmake -S . -B build -Dpybind11_DIR=$(python3 -m pybind11 --cmakedir)
 cmake --build build -j2
-SHOW=0 BACKEND=trt CAPTURE=cpp_tensor POST=cpp python3 optimization/benchmark.py data/test.mp4
+SHOW=0 BACKEND=trt CAPTURE=cpp_tensor POST=cpp TRACKER=cpp python3 optimization/benchmark.py data/test.mp4
 
 Use full-speed power mode for measurements (sudo nvpmodel -m 0, sudo jetson_clocks) with a 5V 4A barrel-jack supply.
 
@@ -218,10 +263,29 @@ Tests
 bash
 python3 tests/test_capture_crop.py
 python3 tests/test_preprocess_cpu.py
+python3 tests/test_kalman_parity.py
 BACKEND=trt python3 tests/test_postprocess_parity.py   # use BACKEND=onnx on the Mac
+BACKEND=trt python3 tests/test_tracker_parity.py       # part C runs the real clip
+Show the video on the Nano's monitor
+
+run_tracker_demo.py opens a window (it still uses the Python path, so it runs slower than the benchmark). Over SSH the window must be sent to the desktop that is logged in on the Nano. Check which display that is:
+
+bash
+ps aux | grep -i "[X]org"
+
+There can be two servers: the login screen (:0) and your session (:1, key under /run/user/<your uid>/). Then:
+
+bash
+DISPLAY=:1 XAUTHORITY=/run/user/1000/gdm/Xauthority BACKEND=trt python3 python/run_tracker_demo.py data/test.mp4
+
+Stop programs with Ctrl+C. Ctrl+Z only pauses them and they keep holding the GPU.
+
 Lessons learned
 Build type matters. With no CMAKE_BUILD_TYPE, CMake compiles your own C++ with no optimization at all. CMakeLists.txt now defaults to Release (-O3). The same postprocess code went from 9.1 ms to 2.6 ms. To check what a build really uses, read build/CMakeFiles/<target>.dir/flags.make, not the cache file.
 Importing NumPy lazily from a C++ thread can hang. When the capture thread was running and the first NumPy import happened inside get(), the process hung on the Nano. The module now imports NumPy when it loads.
+On the Jetson the CPU reads pinned memory slowly. Reading the model output out of a page-locked buffer took 4.6 ms for 2.8 MB. Downloading straight into a normal array took 1.8 ms. Both times this showed up as a mysteriously slow stage.
+Profile inside a stage before optimizing it. The model stage looked like one 60 ms block. Splitting it showed the engine is 51 ms and the one fixable piece was a single copy.
+Not every optimization helps. Managed memory made the engine 5 ms slower, and uploading directly from the tensor array saved nothing. Both were rejected.
 Keep a reference implementation. Every C++ stage has its Python original next to it and a test that compares them. That is what makes a 3x faster rewrite trustworthy.
 Object size in the model input is the real limit, not distance. Tracking gets patchy below about 28 px in the 640x640 input. A 1920-wide frame is shrunk by 0.333, so a car needs to be about 84 px tall in the original.
 Letterbox scale is set by the longer side. Cropping the longer side gives the model more pixels per object at no extra model time. This matters for a fixed camera over a parcel belt.
@@ -236,7 +300,7 @@ Motorbike riders are often labelled person.
 Far, small objects flicker (see the size limit above).
 The crop is fixed and assumes a fixed camera. Anything outside it is invisible.
 Greedy matching is not optimal; Hungarian matching would fix rare swaps.
-The tracker is still Python (9.2 ms of the 75 ms).
+The model call is still Python. About 11 ms per frame is non-GPU time that could still be trimmed (hand-off copy, copies around the engine, postprocess glue).
 The camera path on the Nano (V4L2) is built but not tested yet.
 Roadmap
 [x] Live capture and letterbox in C++ (pybind11)
@@ -244,9 +308,12 @@ Roadmap
 [x] Hand-written decode, NMS, Kalman filter and tracker (Python)
 [x] C++ capture thread, tensor conversion and postprocess, with parity tests
 [x] FastAPI server with live stream, stats and model switching
-[ ] Kalman filter and tracker in C++ (next)
-[ ] Pipeline threads: GPU stage and CPU stage overlapped
-[ ] Event logging: best crop per track ID, by class (SQLite and gallery)
+[x] Kalman filter and tracker in C++, with parity tests
+[x] Profile the model stage and fix the slow output copy
+[ ] Best crop per track in C++ (next)
+[ ] Server worker for the Nano (Python 3.6, TensorRT, C++ tracker) with the existing web page
+[ ] Zero-copy frame hand-off and a two-thread pipeline (low priority: about 3 to 4 ms each)
+[ ] Event log: saved best crops by class (SQLite and gallery)
 [ ] INT8 timing test, and calibration if it is worth it
 [ ] CUDA preprocessing kernel (only if it still pays off after the above)
 [ ] Fine-tuned parcel model through the same pipeline
