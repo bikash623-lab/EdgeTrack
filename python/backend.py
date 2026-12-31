@@ -67,8 +67,13 @@ class TensorRTBackend(object):
         np.copyto(self.h_in.reshape(self.in_shape), x)      # one copy, not two
         self.cuda.memcpy_htod(self.d_in, self.h_in)     # CPU -> GPU
         self.context.execute_v2(self.bindings)           # run the engine
-        self.cuda.memcpy_dtoh(self.h_out, self.d_out)   # GPU -> CPU (wait for the GPU)       
-        return self.h_out.reshape(self.out_shape).copy()
+        if not hasattr(self, "_out_ring"):      # three normal-memory buffers, used in turn
+            self._out_ring = [np.empty(self.h_out.size, dtype=self.h_out.dtype) for _ in range(3)]
+            self._out_i = 0
+        buf = self._out_ring[self._out_i]
+        self._out_i = (self._out_i + 1) % 3
+        self.cuda.memcpy_dtoh(buf, self.d_out)   # GPU -> CPU (wait for the GPU)       
+        return buf.reshape(self.out_shape)      # normal memory: the CPU reads it fast (pinned memory is slow to read on the Jetson)
 
 def load_model(backend, path):
     if backend == "onnx":
