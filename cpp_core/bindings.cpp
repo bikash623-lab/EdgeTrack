@@ -11,6 +11,7 @@
 #include <vector>
 #include <cstdint>
 #include "postprocess.hpp"
+#include "frame_ref.hpp"
 
 void bindTracking(pybind11::module_& m);
 namespace py = pybind11;
@@ -111,6 +112,7 @@ PYBIND11_MODULE(vision_core, m) {
             d["pad_y"] = p->padY;
             if (withOriginal) d["original"] = toNumpy(p->original);   // extra copy, only if asked
             if (!p->tensor.empty()) d["tensor"] = tensorToNumpy(p->tensor, p->image.rows);
+            d["frame"] = FrameRef{p->original, p->id, p->timestamp};   // handle to the full frame: no pixels copied
             return d;
         }, py::arg("timeout_ms") = 1000, py::arg("with_original") = false);
         m.def("postprocess", &postprocessPy,

@@ -1,12 +1,17 @@
-// Python interface for the tracking classes. Kept in its own file so bindings.cpp
-// only needs one line. Called from PYBIND11_MODULE in bindings.cpp.
+// Python interface for the tracking classes (Kalman filter, tracker) and the best-crop store.
+// Kept in its own file so bindings.cpp only needs a few lines. Called from PYBIND11_MODULE.
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <vector>
+#include "best_crop.hpp"
+#include "frame_ref.hpp"
 #include "kalman.hpp"
 #include "tracker.hpp"
 
@@ -15,7 +20,7 @@ namespace py = pybind11;
 namespace {
 
 // Wraps the tracker. print_drops = true: DROP lines go to Python's stdout, like the Python tracker.
-// print_drops = false: drops are kept until take_drops() is called (used by the tests).
+// print_drops = false: drops are kept until take_drops() is called (the pipeline and the tests use this).
 struct PyTracker {
     Tracker core;
     bool printDrops;
@@ -63,6 +68,9 @@ py::list trackerUpdate(PyTracker& self, DArr boxes, DArr scores, IArr classIds) 
     return result;
 }
 
+// the tuples the tracker returns: (id, x1, y1, x2, y2, class, score)
+using TrackTuple = std::tuple<int, double, double, double, double, int, double>;
+
 }  // namespace
 
 void bindTracking(py::module_& m) {
@@ -94,4 +102,70 @@ void bindTracking(py::module_& m) {
         })
         .def_property_readonly("num_tracks", [](const PyTracker& self) { return self.core.numTracks(); })
         .def_property_readonly("next_id", [](const PyTracker& self) { return self.core.nextId(); });
+
+    // ---- full-resolution frame handle: Capture.get() puts one under the key "frame"
+    py::class_<FrameRef>(m, "FrameRef")
+        .def_property_readonly("id", [](const FrameRef& f) { return f.id; })
+        .def_property_readonly("timestamp", [](const FrameRef& f) { return f.timestamp; })
+        .def_property_readonly("shape", [](const FrameRef& f) {
+            return py::make_tuple(f.image.rows, f.image.cols, f.image.channels());
+        });
+
+    // For tests: make a FrameRef from a (H, W, 3) uint8 NumPy array (the pixels are copied).
+    m.def("frame_from_array", [](py::array_t<uint8_t, py::array::c_style | py::array::forcecast> a,
+                                 long id, double timestamp) {
+        if (a.ndim() != 3 || a.shape(2) != 3)
+            throw std::invalid_argument("frame_from_array: expected an (H, W, 3) uint8 array");
+        cv::Mat view(static_cast<int>(a.shape(0)), static_cast<int>(a.shape(1)), CV_8UC3,
+                     const_cast<uint8_t*>(a.data()));
+        FrameRef f;
+        f.image = view.clone();
+        f.id = id;
+        f.timestamp = timestamp;
+        return f;
+    }, py::arg("image"), py::arg("id") = 0, py::arg("timestamp") = 0.0);
+
+    // ---- best crop per track
+    py::class_<BestCropStore>(m, "BestCropStore")
+        .def(py::init<std::string, std::array<int, 4>, std::vector<std::string>>(),
+             py::arg("dir"), py::arg("region") = std::array<int, 4>{0, 0, 0, 0},
+             py::arg("class_names") = std::vector<std::string>{})
+        .def("update", [](BestCropStore& self, const FrameRef& frame,
+                          const std::vector<TrackTuple>& tracks) {
+            std::vector<TrackedBox> t;
+            t.reserve(tracks.size());
+            for (const TrackTuple& x : tracks)
+                t.push_back({std::get<0>(x), std::get<1>(x), std::get<2>(x), std::get<3>(x),
+                             std::get<4>(x), std::get<5>(x), std::get<6>(x)});
+            py::gil_scoped_release noGil;
+            self.update(frame, t);
+        }, py::arg("frame"), py::arg("tracks"))
+        .def("finish", [](BestCropStore& self, int id) {
+            py::gil_scoped_release noGil;            // writing a file: let Python run meanwhile
+            return self.finish(id);
+        }, py::arg("track_id"))
+        .def("finish_all", [](BestCropStore& self) {
+            py::gil_scoped_release noGil;
+            return self.finishAll();
+        })
+        .def("best_crop", [](const BestCropStore& self, int id) -> py::object {
+            const cv::Mat* c = self.bestCrop(id);
+            if (!c) return py::none();
+            py::array_t<uint8_t> arr({c->rows, c->cols, c->channels()});
+            for (int r = 0; r < c->rows; ++r)
+                std::memcpy(arr.mutable_data(r, 0, 0), c->ptr(r), static_cast<size_t>(c->cols) * c->channels());
+            return std::move(arr);
+        }, py::arg("track_id"))
+        .def("info", [](const BestCropStore& self, int id) -> py::object {
+            CropInfo i;
+            if (!self.info(id, i)) return py::none();
+            py::dict d;
+            d["frame"] = i.frame;
+            d["score"] = i.score;
+            d["quality"] = i.quality;
+            d["class_id"] = i.classId;
+            d["seen"] = i.seen;
+            return std::move(d);
+        }, py::arg("track_id"))
+        .def("__len__", &BestCropStore::size);
 }

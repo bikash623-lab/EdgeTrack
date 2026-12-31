@@ -18,6 +18,7 @@ add_library(vision_core_lib STATIC
     cpp_core/postprocess.cpp
     cpp_core/kalman.cpp
     cpp_core/tracker.cpp
+    cpp_core/best_crop.cpp
 )
 set_target_properties(vision_core_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(vision_core_lib PUBLIC cpp_core/)
