@@ -1,3 +1,4 @@
+
 """EdgeTrack on the Jetson Nano: the whole pipeline plus the web page.
 
     HOST=0.0.0.0 BACKEND=trt python3 server/nano_app.py [video file or camera number]
@@ -19,6 +20,9 @@ Settings (environment variables):
     HOST (default 127.0.0.1)          PORT (default 8000) CROP "x1,y1,x2,y2" or "none"
     OUT folder for the best crops (default out/live)      SHARP_K sharpness weight (0 = off)
     STREAM_WIDTH (640)  JPEG_QUALITY (80)  LOOP 1 = start a video file again when it ends (default for files)
+    STREAM_FPS  most pictures per second sent to the page (default 10, 0 = every frame). Tracking always
+                runs on every frame; only the picture for the page is skipped. Drawing and sending pictures
+                takes CPU and memory bandwidth from the model on the Nano, so fewer pictures = faster tracking.
 """
 import asyncio
 import json
@@ -60,6 +64,7 @@ CROP = [] if crop_text.lower() == "none" else [int(v) for v in crop_text.split("
 SHARP_K = float(os.environ.get("SHARP_K", "50"))
 STREAM_WIDTH = int(os.environ.get("STREAM_WIDTH", "640"))
 JPEG_QUALITY = int(os.environ.get("JPEG_QUALITY", "80"))
+STREAM_FPS = float(os.environ.get("STREAM_FPS", "10"))
 HOST = os.environ.get("HOST", "127.0.0.1")       # set HOST=0.0.0.0 to reach it from other computers
 PORT = int(os.environ.get("PORT", "8000"))
 
@@ -153,6 +158,21 @@ class Shared(object):
 shared = Shared()
 
 
+class RateLimiter(object):
+    """Lets at most `per_second` events through each second, spread evenly (0 = no limit)."""
+
+    def __init__(self, per_second):
+        self.interval = 1.0 / per_second if per_second > 0 else 0.0
+        self.due = 0.0
+
+    def ready(self, now):
+        if now < self.due:
+            return False
+        # the next one is due one interval later; if we fell behind, do not try to catch up with a burst
+        self.due = max(self.due + self.interval, now - self.interval)
+        return True
+
+
 def encoder_loop():
     """Draw the boxes and make the JPEG for the page. C++ does the work and lets go of the
     Python lock while it runs, so this does not slow the main loop."""
@@ -211,6 +231,7 @@ def pipeline():
     log.info("running on %s", SOURCE)
 
     counted, window_start, infer_sum, fps = 0, time.time(), 0.0, 0.0
+    picture_limit = RateLimiter(STREAM_FPS)
     last_settings, wanted = None, set(ALL_CLASSES)
     try:
         while shared.running:
@@ -255,7 +276,8 @@ def pipeline():
             for drop in tracker.take_drops():
                 remember_crop(store, drop)
 
-            if shared.viewers > 0:                 # hand the frame to the encoder thread
+            if shared.viewers > 0 and picture_limit.ready(time.perf_counter()):
+                # hand the frame to the encoder thread
                 with shared.job_cond:
                     shared.job = (f["frame"], tracks)
                     shared.job_no += 1
