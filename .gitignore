@@ -32,3 +32,6 @@ settings.json.tmp
 # videos written by demos
 *.mp4
 out/
+out/
+nano_settings.json
+*.zip

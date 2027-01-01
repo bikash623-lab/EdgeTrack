@@ -17,6 +17,8 @@
 
 namespace py = pybind11;
 
+void bindAnnotate(py::module_& m);      // bindings_annotate.cpp
+
 namespace {
 
 // Wraps the tracker. print_drops = true: DROP lines go to Python's stdout, like the Python tracker.
@@ -74,6 +76,8 @@ using TrackTuple = std::tuple<int, double, double, double, double, int, double>;
 }  // namespace
 
 void bindTracking(py::module_& m) {
+    bindAnnotate(m);
+
     py::class_<BoxKalman>(m, "KalmanBox")
         .def(py::init<double, double, double, double, double, double, double>(),
              py::arg("cx"), py::arg("cy"), py::arg("w"), py::arg("h"),

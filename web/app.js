@@ -89,20 +89,73 @@ el("reset").onclick = function () {
     });
 };
 
-// ---------- 4. Dashboard / Settings tabs ----------
+// ---------- 4. Dashboard / Settings / Best crops tabs ----------
+var currentTab = "dashboard";
+
 function showTab(name) {
-    ["dashboard", "settings"].forEach(function (page) {
+    ["dashboard", "settings", "gallery"].forEach(function (page) {
         el(page).hidden = page !== name;
         el("tab-" + page).setAttribute("aria-selected", String(page === name));
     });
-    // One video for both pages: move it to the page that is open
-    el(name + "-video").appendChild(el("video"));
-    history.replaceState(null, "", name === "settings" ? "#settings" : location.pathname);
+    // One video for the first two pages: move it to the page that is open.
+    // The gallery has no video, so stop the stream there (the server then stops drawing it).
+    if (name === "gallery") {
+        el("video").removeAttribute("src");
+    } else {
+        el(name + "-video").appendChild(el("video"));
+        if (currentTab === "gallery") el("video").src = "/stream?" + Date.now();
+    }
+    currentTab = name;
+    history.replaceState(null, "", name === "dashboard" ? location.pathname : "#" + name);
     if (name === "settings") loadSettings();
+    if (name === "gallery") loadGallery();
 }
 
 el("tab-dashboard").onclick = function () { showTab("dashboard"); };
 el("tab-settings").onclick = function () { showTab("settings"); };
+el("tab-gallery").onclick = function () { showTab("gallery"); };
+
+// ---------- 4b. Best crops (only servers that save crops have this page) ----------
+var galleryKey = null;            // null = nothing drawn yet (an empty list must still be drawn once)
+
+function loadGallery() {
+    fetch("/crops").then(function (reply) {
+        if (!reply.ok) throw new Error("no gallery");
+        return reply.json();
+    }).then(function (data) {
+        el("tab-gallery").hidden = false;
+        setText("gallery-count", data.saved ? "(" + data.saved + " saved)" : "");
+        var key = data.crops.map(function (c) { return c.url; }).join("|");
+        if (key === galleryKey) return;               // nothing new: do not redraw
+        galleryKey = key;
+        var grid = el("crop-grid");
+        grid.textContent = "";
+        if (data.crops.length === 0) {
+            var none = document.createElement("p");
+            none.className = "hint";
+            none.textContent = "Nothing saved yet. A picture is saved when an object leaves the view.";
+            grid.appendChild(none);
+        }
+        data.crops.forEach(function (c) {
+            var card = document.createElement("figure");
+            var image = document.createElement("img");
+            var caption = document.createElement("figcaption");
+            var title = document.createElement("strong");
+            var detail = document.createElement("span");
+            image.src = c.url;
+            image.loading = "lazy";
+            image.alt = c.cls + " " + c.id;
+            title.textContent = c.cls.replaceAll("_", " ") + " #" + c.id;
+            detail.textContent = "sharpness " + Math.round(c.sharpness) + " | seen " + c.seen + " frames";
+            caption.append(title, detail);
+            card.append(image, caption);
+            grid.appendChild(card);
+        });
+    }).catch(function () {});                         // old server without /crops: the tab stays hidden
+}
+
+setInterval(function () { if (currentTab === "gallery") loadGallery(); }, 2000);
+loadGallery();                                         // shows the tab if the server has the page
 
 // ---------- 5. Settings ----------
 var MODEL_NAMES = { coco: "Everyday objects", parcel: "Parcels" };
@@ -119,6 +172,10 @@ function loadSettings() {
             option.hidden = option.value !== "all" && Object.keys(data.classes).length > 0
                 && !(option.value in data.classes);
         });
+        // Only one model installed: no model choice, no second confidence slider
+        var modelCount = Object.keys(data.classes).length;
+        el("model-card").hidden = modelCount > 0 && modelCount < 2;
+        el("parcel-controls").hidden = modelCount > 0 && !("parcel" in data.classes);
         el("use").value = settings.use;
         ["coco", "parcel"].forEach(function (name) {
             el("conf-" + name).value = settings.conf[name];
@@ -266,3 +323,4 @@ function connect() {
 
 connect();
 if (location.hash === "#settings") showTab("settings");
+if (location.hash === "#gallery") showTab("gallery");

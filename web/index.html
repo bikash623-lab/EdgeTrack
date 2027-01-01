@@ -6,6 +6,7 @@
     <title>EdgeTrack</title>
     <link rel="icon" href="/static/logo.svg">
     <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/gallery.css">
 </head>
 <body>
     <!-- Top bar -->
@@ -20,6 +21,8 @@
         <nav role="tablist" aria-label="Pages">
             <button type="button" role="tab" id="tab-dashboard" aria-controls="dashboard"
                 aria-selected="true">Dashboard</button>
+            <button type="button" role="tab" id="tab-gallery" aria-controls="gallery"
+                aria-selected="false" hidden>Best crops</button>
             <button type="button" role="tab" id="tab-settings" aria-controls="settings"
                 aria-selected="false">Settings</button>
         </nav>
@@ -80,7 +83,7 @@
                 <p class="preview-info" id="preview-info">-</p>
             </section>
 
-            <section class="card">
+            <section class="card" id="model-card">
                 <h2>Model</h2>
                 <div class="card-body">
                     <label for="use">Models to run</label>
@@ -101,8 +104,10 @@
                     <label for="conf-coco">Everyday objects confidence: <output id="conf-coco-value"></output></label>
                     <input type="range" id="conf-coco" min="0.05" max="0.95" step="0.05">
 
-                    <label for="conf-parcel">Parcel confidence: <output id="conf-parcel-value"></output></label>
-                    <input type="range" id="conf-parcel" min="0.05" max="0.95" step="0.05">
+                    <div id="parcel-controls">
+                        <label for="conf-parcel">Parcel confidence: <output id="conf-parcel-value"></output></label>
+                        <input type="range" id="conf-parcel" min="0.05" max="0.95" step="0.05">
+                    </div>
                     <p class="hint">Higher means fewer false detections, but real objects may be missed.</p>
 
                     <label for="iou">Overlap (IoU): <output id="iou-value"></output></label>
@@ -121,6 +126,15 @@
 
             <p class="saved" id="saved" role="status"></p>
         </div>
+    </main>
+
+    <!-- Best crops page: the best picture of every object that has left the view (Nano server only) -->
+    <main id="gallery" class="gallery-page" role="tabpanel" aria-labelledby="tab-gallery" hidden>
+        <section class="card">
+            <h2>Best crops <span id="gallery-count"></span></h2>
+            <p class="hint gallery-hint">Each object's sharpest, largest picture, saved when it leaves the view.</p>
+            <div id="crop-grid" class="crop-grid"></div>
+        </section>
     </main>
 
     <script src="/static/app.js"></script>

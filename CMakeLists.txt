@@ -19,12 +19,13 @@ add_library(vision_core_lib STATIC
     cpp_core/kalman.cpp
     cpp_core/tracker.cpp
     cpp_core/best_crop.cpp
+    cpp_core/annotate.cpp
 )
 set_target_properties(vision_core_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(vision_core_lib PUBLIC cpp_core/)
 target_link_libraries(vision_core_lib PUBLIC ${OpenCV_LIBS})
 
-pybind11_add_module(vision_core cpp_core/bindings.cpp cpp_core/bindings_tracker.cpp)
+pybind11_add_module(vision_core cpp_core/bindings.cpp cpp_core/bindings_tracker.cpp cpp_core/bindings_annotate.cpp)
 target_link_libraries(vision_core PRIVATE vision_core_lib)
 
 add_executable(test_video tools/test_video.cpp)

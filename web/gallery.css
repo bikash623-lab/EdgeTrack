@@ -1,0 +1,47 @@
+/* Best crops page (added for the Nano server). Uses the colors from style.css. */
+.gallery-page {
+    display: block;
+}
+
+.gallery-page[hidden] {
+    display: none;
+}
+
+.gallery-hint {
+    padding: 10px 20px 0;
+}
+
+.crop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 14px;
+    padding: 16px 20px 20px;
+}
+
+.crop-grid figure {
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.crop-grid img {
+    display: block;
+    width: 100%;
+    height: 150px;
+    object-fit: contain;        /* never stretch a crop */
+    background: #0e1624;
+}
+
+.crop-grid figcaption {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    font-size: 13px;
+}
+
+.crop-grid figcaption span {
+    color: var(--muted);
+    font-size: 12px;
+}
