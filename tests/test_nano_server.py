@@ -1,3 +1,4 @@
+
 """Starts server/nano_app.py, talks to it like a browser would, and checks the answers.
 
     python3 tests/test_nano_server.py                 # Mac (ONNX Runtime)
@@ -143,17 +144,24 @@ try:
         print("6: crops list is empty so far (no object has left the view yet); the endpoint works")
 
     # ---- 7. reset starts the count again
-    before = get_json("/stats")["resets"]
+    # (compare with the numbers from before the reset: a fast computer may already have counted a few
+    #  new objects by the time we look, so "exactly 0" or "at most 5" would be too strict)
+    stats_before = get_json("/stats")
+    urls_before = set(c["url"] for c in get_json("/crops")["crops"])
     assert post("/reset")[0] == 200
     for _ in range(50):
         after = get_json("/stats")
-        if after["resets"] > before:
+        if after["resets"] > stats_before["resets"]:
             break
-        time.sleep(0.2)
+        time.sleep(0.05)
     else:
         raise SystemExit("reset did not happen")
-    assert get_json("/crops")["crops"] == [] and after["total_unique"] <= 5
-    print("7: reset works (count started again at %d)" % after["total_unique"])
+    urls_after = set(c["url"] for c in get_json("/crops")["crops"])
+    assert after["total_unique"] < stats_before["total_unique"], \
+        "the count did not start again (%d -> %d)" % (stats_before["total_unique"], after["total_unique"])
+    assert not (urls_before & urls_after), "pictures from before the reset are still listed"
+    print("7: reset works (count went from %d back to %d, the old pictures are gone)"
+          % (stats_before["total_unique"], after["total_unique"]))
 
     # ---- 8. nobody watching = no drawing: the stream counter goes back to zero
     time.sleep(1.0)

@@ -63,17 +63,18 @@ JPEG_QUALITY = int(os.environ.get("JPEG_QUALITY", "80"))
 HOST = os.environ.get("HOST", "127.0.0.1")       # set HOST=0.0.0.0 to reach it from other computers
 PORT = int(os.environ.get("PORT", "8000"))
 
-ALLOWED = [0, 1, 2, 3, 5, 7]                     # person, bicycle, car, motorcycle, bus, truck
+ALL_CLASSES = list(range(len(COCO_NAMES)))        # the model knows all 80 COCO classes
+TRAFFIC = [0, 1, 2, 3, 5, 7]                      # person, bicycle, car, motorcycle, bus, truck: on by default
 SETTINGS_FILE = os.path.join(ROOT, "nano_settings.json")
 WEB_DIR = os.path.join(ROOT, "web")
 INDEX_HTML = os.path.join(WEB_DIR, "index.html")
-GALLERY_MAX = 60                                  # crops the page keeps
+GALLERY_MAX = 500                                 # crops the page keeps (the files on disk are never deleted)
 
 DEFAULT_SETTINGS = {
     "use": "all",                  # kept so the same page works with the Mac server
     "conf": {"coco": 0.3},         # detections below this confidence are dropped
     "iou": 0.5,                    # boxes overlapping more than this are merged (NMS)
-    "ignore": [],                  # class names to skip
+    "ignore": [n for i, n in enumerate(COCO_NAMES) if i not in TRAFFIC],   # class names to skip: all but TRAFFIC
 }
 
 
@@ -202,7 +203,7 @@ def pipeline():
     shared.stats = dict(shared.stats, status="starting")
     log.info("loading the model: %s (%s)", MODEL, BACKEND)
     model = load_model(BACKEND, MODEL)             # creates the CUDA context in THIS thread
-    shared.class_names = {"coco": [COCO_NAMES[i] for i in ALLOWED]}
+    shared.class_names = {"coco": list(COCO_NAMES)}     # Settings shows every class the model knows
 
     tracker = vision_core.Tracker(print_drops=False)
     store = vision_core.BestCropStore(OUT, CROP if CROP else [0, 0, 0, 0], COCO_NAMES, SHARP_K)
@@ -210,7 +211,7 @@ def pipeline():
     log.info("running on %s", SOURCE)
 
     counted, window_start, infer_sum, fps = 0, time.time(), 0.0, 0.0
-    last_settings, wanted = None, set(ALLOWED)
+    last_settings, wanted = None, set(ALL_CLASSES)
     try:
         while shared.running:
             f = cap.get(1000)
@@ -232,7 +233,8 @@ def pipeline():
 
             settings = shared.settings
             if settings is not last_settings:      # the Settings page changed something
-                wanted = set(i for i in ALLOWED if COCO_NAMES[i] not in settings["ignore"])
+                ignored = set(settings["ignore"])
+                wanted = set(i for i in ALL_CLASSES if COCO_NAMES[i] not in ignored)
                 last_settings = settings
 
             t0 = time.perf_counter()
@@ -368,7 +370,9 @@ async def ws(websocket: WebSocket):
     except WebSocketDisconnect:
         pass
     except Exception:
-        log.exception("websocket error")
+        # a browser that closes its tab (or the server stopping) ends the connection abnormally: normal, not an error
+        if shared.running:
+            log.info("a browser connection to /ws ended")
 
 
 def main():

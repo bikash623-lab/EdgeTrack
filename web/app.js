@@ -116,6 +116,7 @@ el("tab-settings").onclick = function () { showTab("settings"); };
 el("tab-gallery").onclick = function () { showTab("gallery"); };
 
 // ---------- 4b. Best crops (only servers that save crops have this page) ----------
+var collapsedClasses = {};           // classes the user folded away
 var galleryKey = null;            // null = nothing drawn yet (an empty list must still be drawn once)
 
 function loadGallery() {
@@ -136,20 +137,41 @@ function loadGallery() {
             none.textContent = "Nothing saved yet. A picture is saved when an object leaves the view.";
             grid.appendChild(none);
         }
-        data.crops.forEach(function (c) {
-            var card = document.createElement("figure");
-            var image = document.createElement("img");
-            var caption = document.createElement("figcaption");
-            var title = document.createElement("strong");
-            var detail = document.createElement("span");
-            image.src = c.url;
-            image.loading = "lazy";
-            image.alt = c.cls + " " + c.id;
-            title.textContent = c.cls.replaceAll("_", " ") + " #" + c.id;
-            detail.textContent = "sharpness " + Math.round(c.sharpness) + " | seen " + c.seen + " frames";
-            caption.append(title, detail);
-            card.append(image, caption);
-            grid.appendChild(card);
+
+        // one section per class, the class with the most pictures first
+        var groups = {};
+        data.crops.forEach(function (c) { (groups[c.cls] = groups[c.cls] || []).push(c); });
+        Object.keys(groups).sort(function (x, y) {
+            return groups[y].length - groups[x].length || (x < y ? -1 : 1);
+        }).forEach(function (cls) {
+            var section = document.createElement("details");
+            var heading = document.createElement("summary");
+            var count = document.createElement("span");
+            var cards = document.createElement("div");
+            section.className = "crop-group";
+            section.open = !collapsedClasses[cls];
+            section.ontoggle = function () { collapsedClasses[cls] = !section.open; };   // remember it across refreshes
+            heading.textContent = cls.replaceAll("_", " ");
+            count.textContent = groups[cls].length;
+            heading.appendChild(count);
+            cards.className = "crop-group-grid";
+            groups[cls].forEach(function (c) {
+                var card = document.createElement("figure");
+                var image = document.createElement("img");
+                var caption = document.createElement("figcaption");
+                var title = document.createElement("strong");
+                var detail = document.createElement("span");
+                image.src = c.url;
+                image.loading = "lazy";
+                image.alt = c.cls + " " + c.id;
+                title.textContent = c.cls.replaceAll("_", " ") + " #" + c.id;
+                detail.textContent = "sharpness " + Math.round(c.sharpness) + " | seen " + c.seen + " frames";
+                caption.append(title, detail);
+                card.append(image, caption);
+                cards.appendChild(card);
+            });
+            section.append(heading, cards);
+            grid.appendChild(section);
         });
     }).catch(function () {});                         // old server without /crops: the tab stays hidden
 }
